@@ -26,12 +26,22 @@ const success = id => ({
  * With `sequential`, each request is written only after the previous one was answered.
  */
 function runProxy({ backend, requests, closeAfter = requests.length, sequential = false, env = {}, dropIdleTimeout = false }) {
+  // Persist mocks stay in nock.pendingMocks() until consumed, so only define the
+  // directory mock for the endpoint this child actually calls, and skip it for
+  // local-only (ping) children that never read the directory.
+  const mcpPath = env.UTEAMUP_MCP_PATH || '/mcp';
+  const needsDirectory = requests.some(request => request.method !== 'ping');
   const bootstrap = [
     'const nock = require("nock");',
     'const https = require("https");',
     'const { Readable } = require("stream");',
     'nock.disableNetConnect();',
     `const BASE = ${JSON.stringify(BASE_URL)};`,
+    // The proxy reads the credential's tenant routing entry from the shared API
+    // before routing. Dedicated disabled keeps data on BASE as before.
+    needsDirectory
+      ? `nock(BASE).persist().post(${JSON.stringify(mcpPath)}, body => body.params && body.params.name === "uteamup_tenant_api_directory_get").reply(200, { jsonrpc: "2.0", id: "directory", result: { content: [{ type: "text", text: JSON.stringify({ tenantGuid: "9b9f653b-3529-4b64-9d3d-6ea4960edf2d", isDedicatedApiEnabled: false }) }] } });`
+      : '',
     'function oauth(token) {',
     '  nock(BASE).get("/oauth/authorize").query(true).reply(302, "", { location: "http://localhost:3000/callback?code=fixture-code" });',
     '  nock(BASE).post("/oauth/token").reply(200, { access_token: token, token_type: "Bearer", expires_in: 3600 });',
@@ -100,6 +110,7 @@ function runProxy({ backend, requests, closeAfter = requests.length, sequential 
     child.once('error', reject);
     child.once('exit', (status, signal) => {
       clearTimeout(killTimer);
+      if (status !== 0) console.error(`PROXY_CHILD_STDERR (status=${status} signal=${signal}):\n${stderr}`);
       const proof = stderr.match(/PROXY_PROOF:([^\n]+)/);
       resolve({
         status,
@@ -309,10 +320,13 @@ describe('MCP proxy resilience (real stdio proxy, mocked backend)', () => {
 
   test('releases an expired token refresh that keeps trickling and recovers tools/list', async () => {
     const authorize = 'nock(BASE).get("/oauth/authorize").query(true).reply(302, "", { location: "http://localhost:3000/callback?code=fixture-code" });';
+    // The directory lookup consumes the first token exchange; the 1 s token is stale
+    // within the refresh margin, so the data call refreshes once more before succeeding.
+    const authorizeTwice = 'nock(BASE).get("/oauth/authorize").query(true).times(2).reply(302, "", { location: "http://localhost:3000/callback?code=fixture-code" });';
     const result = await runProxy({
       backend: [
-        authorize,
-        'nock(BASE).post("/oauth/token").reply(200, { access_token: "first-token", expires_in: 1 });',
+        authorizeTwice,
+        'nock(BASE).post("/oauth/token").times(2).reply(200, { access_token: "first-token", expires_in: 1 });',
         `nock(BASE).matchHeader("authorization", "Bearer first-token").post("/mcp").reply(200, ${JSON.stringify(success(1))});`,
         authorize,
         'nock(BASE).post("/oauth/token").reply(200, () => trickle());',

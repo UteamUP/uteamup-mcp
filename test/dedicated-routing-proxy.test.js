@@ -1,0 +1,351 @@
+'use strict';
+
+/**
+ * Dedicated-tenant routing through the real stdio proxy (UTE-2843 / UTE-2964).
+ * Only the HTTPS backends are mocked; OAuth, directory discovery, routing,
+ * token isolation and failure handling are production code. The directory is
+ * the credential-scoped UTE-2973 contract: `uteamup_tenant_api_directory_get`
+ * with {} on both /mcp and /mcp/read-only, returning exactly
+ * {tenantGuid, isDedicatedApiEnabled, dedicatedApiUrl}.
+ */
+
+const path = require('path');
+const { spawn } = require('child_process');
+
+const proxyPath = path.resolve(__dirname, '..', 'index.js');
+const BASE = 'https://api.test.com';
+const DEDICATED = 'https://vesturberg.test.com';
+const DEDICATED2 = 'https://moved.test.com';
+const TENANT_GUID = '9b9f653b-3529-4b64-9d3d-6ea4960edf2d';
+const TEST_TIMEOUT_MS = 20000;
+
+const toolCall = id => ({
+  jsonrpc: '2.0',
+  id,
+  method: 'tools/call',
+  params: { name: 'uteamup_asset_list', arguments: {} }
+});
+const toolsList = id => ({ jsonrpc: '2.0', id, method: 'tools/list' });
+const success = id => ({
+  jsonrpc: '2.0',
+  id,
+  result: { content: [{ type: 'text', text: '[]' }] }
+});
+const listSuccess = id => ({ jsonrpc: '2.0', id, result: { tools: [] } });
+
+const enabledEntry = url => ({ tenantGuid: TENANT_GUID, isDedicatedApiEnabled: true, dedicatedApiUrl: url });
+const disabledEntry = { tenantGuid: TENANT_GUID, isDedicatedApiEnabled: false };
+
+/**
+ * Runs the real proxy with mocked shared and dedicated backends. The snippet
+ * helpers `oauth(origin, token, mcpPath)`, `directory(entry, mcpPath)` and the
+ * nock scopes are defined in the child; `nock.disableNetConnect()` makes any
+ * unmocked call fail.
+ */
+function runProxy({ backend, requests, closeAfter = requests.length, sequential = false, env = {} }) {
+  const bootstrap = [
+    'const nock = require("nock");',
+    'nock.disableNetConnect();',
+    `const BASE = ${JSON.stringify(BASE)};`,
+    `const DEDICATED = ${JSON.stringify(DEDICATED)};`,
+    `const DEDICATED2 = ${JSON.stringify(DEDICATED2)};`,
+    'function oauth(origin, token, mcpPath = "/mcp") {',
+    '  nock(origin).get("/oauth/authorize").query(true).reply(302, "", { location: "http://localhost:3000/callback?code=fixture-code" });',
+    '  nock(origin).post("/oauth/token", body => body.resource === origin + mcpPath).reply(200, { access_token: token, token_type: "Bearer", expires_in: 3600 });',
+    '}',
+    'function directory(entry, mcpPath = "/mcp") {',
+    '  nock(BASE).post(mcpPath, body => body.params && body.params.name === "uteamup_tenant_api_directory_get")',
+    '    .reply(200, { jsonrpc: "2.0", id: "directory", result: { content: [{ type: "text", text: JSON.stringify(entry) }] } });',
+    '}',
+    backend,
+    'process.on("exit", () => process.stderr.write("\\nPROXY_PROOF:" + JSON.stringify({ pending: nock.pendingMocks() }) + "\\n"));',
+    `require(${JSON.stringify(proxyPath)});`
+  ].join('\n');
+
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['-e', bootstrap], {
+      cwd: path.resolve(__dirname, '..'),
+      env: {
+        ...process.env,
+        UTEAMUP_API_KEY: '12345678901234567890123456789012',
+        UTEAMUP_SECRET: '1234567890123456789012345678901234567890123456789012345678901234',
+        UTEAMUP_API_BASE_URL: BASE,
+        UTEAMUP_LOG_LEVEL: 'ERROR',
+        UTEAMUP_MAX_RETRIES: '0',
+        UTEAMUP_TOKEN_CACHE_DIR: '',
+        ...env
+      }
+    });
+
+    let stdout = '';
+    let stderr = '';
+    let responses = [];
+    let written = 0;
+    const killTimer = setTimeout(() => child.kill('SIGKILL'), TEST_TIMEOUT_MS - 2000);
+
+    const writeNext = () => {
+      const batch = sequential ? requests.slice(written, written + 1) : requests.slice(written);
+      written += batch.length;
+      child.stdin.write(batch.map(request => JSON.stringify(request) + '\n').join(''));
+      if (closeAfter === 0) child.stdin.end();
+    };
+
+    child.stdout.on('data', chunk => {
+      stdout += chunk;
+      const lines = stdout.split('\n');
+      lines.pop();
+      responses = lines.filter(Boolean).map(line => JSON.parse(line));
+      if (responses.length >= closeAfter) {
+        child.stdin.end();
+      } else if (sequential && responses.length === written && written < requests.length) {
+        writeNext();
+      }
+    });
+    child.stderr.on('data', chunk => {
+      stderr += chunk;
+    });
+    child.once('error', reject);
+    child.once('exit', (status, signal) => {
+      clearTimeout(killTimer);
+      const proof = stderr.match(/PROXY_PROOF:([^\n]+)/);
+      resolve({
+        status,
+        signal,
+        responses,
+        pending: proof ? JSON.parse(proof[1]).pending : null
+      });
+    });
+
+    writeNext();
+  });
+}
+
+describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
+  test('keeps data on the shared API when the tenant has no dedicated URL', async () => {
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "shared-token");',
+        `directory(${JSON.stringify(disabledEntry)});`,
+        `nock(BASE).matchHeader("authorization", "Bearer shared-token").post("/mcp", body => body.params && body.params.name === "uteamup_asset_list").reply(200, ${JSON.stringify(success(1))});`
+      ].join('\n'),
+      requests: [toolCall(1)]
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.responses).toEqual([success(1)]);
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  test('treats omitted dedicated fields (null) as no dedicated URL', async () => {
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "shared-token");',
+        `directory({ tenantGuid: ${JSON.stringify(TENANT_GUID)} });`,
+        `nock(BASE).matchHeader("authorization", "Bearer shared-token").post("/mcp", body => body.params && body.params.name === "uteamup_asset_list").reply(200, ${JSON.stringify(success(1))});`
+      ].join('\n'),
+      requests: [toolCall(1)]
+    });
+
+    expect(result.responses).toEqual([success(1)]);
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  test('routes data directly to the dedicated origin with its own resource-bound token', async () => {
+    // The dedicated data mock only accepts the dedicated token, and the dedicated
+    // token exchange only matches resource=DEDICATED/mcp: a shared token replayed
+    // on the dedicated origin (or vice versa) hits the disabled network and fails.
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "shared-token");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
+        'oauth(DEDICATED, "ded-token");',
+        `nock(DEDICATED).matchHeader("authorization", "Bearer ded-token").post("/mcp", body => body.params && body.params.name === "uteamup_asset_list").times(2).reply(200, (uri, body) => {`,
+        '  const { id } = typeof body === "string" ? JSON.parse(body) : body;',
+        '  return { jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "[]" }] } };',
+        '});'
+      ].join('\n'),
+      requests: [toolCall(1), toolCall(2)],
+      sequential: true
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.responses).toEqual([success(1), success(2)]);
+    // One directory read and one dedicated OAuth round serve both calls (cached).
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  test.each([
+    ['null URL', null],
+    ['plain HTTP', 'http://insecure.test.com'],
+    ['embedded credentials', 'https://user:pass@vesturberg.test.com'],
+    ['query string', 'https://vesturberg.test.com?x=1']
+  ])('holds requests fail-closed for an enabled tenant with a malformed URL (%s)', async (_label, url) => {
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "shared-token");',
+        `directory(${JSON.stringify(enabledEntry(url))});`
+      ].join('\n'),
+      requests: [toolCall(1)]
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.responses).toHaveLength(1);
+    expect(result.responses[0].error.code).toBe(-32603);
+    expect(result.responses[0].error.message).toMatch(/dedicated API enabled but no valid HTTPS URL/);
+    expect(result.responses[0].id).toBe(1);
+    // No data call was made to either origin.
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  test('does not fall back to the shared API while the directory still declares dedicated enabled', async () => {
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "shared-token");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
+        'oauth(DEDICATED, "ded-token");',
+        'nock(DEDICATED).post("/mcp").reply(503, "");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`
+      ].join('\n'),
+      requests: [toolsList(1)]
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.responses).toHaveLength(1);
+    expect(result.responses[0].error.code).toBe(-32603);
+    expect(result.responses[0].error.message).toMatch(/dedicated API endpoint .* unavailable/);
+    expect(result.responses[0].error.message).toMatch(/retry shortly/);
+    // The directory was re-checked (both reads consumed) and no shared data call exists.
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  test('forwards a dedicated 4xx tool rejection verbatim without a directory re-check or fallback', async () => {
+    const rpcError = { code: -32602, message: 'Invalid arguments' };
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "shared-token");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
+        'oauth(DEDICATED, "ded-token");',
+        `nock(DEDICATED).post("/mcp").reply(400, ${JSON.stringify({ jsonrpc: '2.0', id: 1, error: rpcError })});`
+      ].join('\n'),
+      requests: [toolCall(1)]
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.responses).toEqual([{ jsonrpc: '2.0', error: rpcError, id: 1 }]);
+    // Only one directory read: a business rejection is not an availability failure.
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  test('returns data calls to the shared API once the authoritative directory disables dedicated', async () => {
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "shared-token");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
+        'oauth(DEDICATED, "ded-token");',
+        'nock(DEDICATED).post("/mcp").reply(503, "");',
+        `directory(${JSON.stringify(disabledEntry)});`,
+        `nock(BASE).matchHeader("authorization", "Bearer shared-token").post("/mcp", body => body.method === "tools/list").reply(200, ${JSON.stringify(listSuccess(1))});`
+      ].join('\n'),
+      requests: [toolsList(1)]
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.responses).toEqual([listSuccess(1)]);
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  test('moves to a new dedicated URL when the authoritative directory changes it', async () => {
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "shared-token");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
+        'oauth(DEDICATED, "ded-token");',
+        'nock(DEDICATED).post("/mcp").reply(503, "");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED2))});`,
+        'oauth(DEDICATED2, "moved-token");',
+        `nock(DEDICATED2).matchHeader("authorization", "Bearer moved-token").post("/mcp", body => body.method === "tools/list").reply(200, ${JSON.stringify(listSuccess(1))});`
+      ].join('\n'),
+      requests: [toolsList(1)]
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.responses).toEqual([listSuccess(1)]);
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  test('clears rejected credentials and re-bootstraps from the directory before using an origin', async () => {
+    // Both dedicated tokens are rejected (revoked/rotated key analog). The proxy
+    // must drop all cached credentials, re-read the authoritative directory with
+    // a fresh shared token, and only then route the call to the shared API.
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "shared-token");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
+        'oauth(DEDICATED, "ded-stale");',
+        'oauth(DEDICATED, "ded-fresh");',
+        'nock(DEDICATED).matchHeader("authorization", "Bearer ded-stale").post("/mcp").reply(401, "");',
+        'nock(DEDICATED).matchHeader("authorization", "Bearer ded-fresh").post("/mcp").reply(401, "");',
+        'oauth(BASE, "shared-token-2");',
+        `directory(${JSON.stringify(disabledEntry)});`,
+        `nock(BASE).matchHeader("authorization", "Bearer shared-token-2").post("/mcp", body => body.method === "tools/list").reply(200, ${JSON.stringify(listSuccess(1))});`
+      ].join('\n'),
+      requests: [toolsList(1)]
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.responses).toEqual([listSuccess(1)]);
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  test('surfaces a recoverable error when the directory itself is unreachable', async () => {
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "shared-token");',
+        'nock(BASE).post("/mcp", body => body.params && body.params.name === "uteamup_tenant_api_directory_get").reply(503, "");'
+      ].join('\n'),
+      requests: [toolCall(1)]
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.responses).toHaveLength(1);
+    expect(result.responses[0].error.code).toBe(-32603);
+    expect(result.responses[0].error.message).toMatch(/directory could not be read/);
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  test('keeps read-only data on the shared origin when the directory declares dedicated disabled', async () => {
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "ro-token", "/mcp/read-only");',
+        `directory(${JSON.stringify(disabledEntry)}, "/mcp/read-only");`,
+        `nock(BASE).matchHeader("authorization", "Bearer ro-token").post("/mcp/read-only", body => body.params && body.params.name === "uteamup_asset_list").reply(200, ${JSON.stringify(success(1))});`
+      ].join('\n'),
+      requests: [toolCall(1)],
+      env: { UTEAMUP_MCP_PATH: '/mcp/read-only' }
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.responses).toEqual([success(1)]);
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  test('routes read-only data to the dedicated origin with a read-only resource-bound token', async () => {
+    // The dedicated read-only token exchange only matches
+    // resource=DEDICATED/mcp/read-only, and the data mock only accepts that
+    // token: a shared or full-MCP token replayed here hits the disabled network.
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "ro-shared", "/mcp/read-only");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))}, "/mcp/read-only");`,
+        'oauth(DEDICATED, "ro-ded", "/mcp/read-only");',
+        `nock(DEDICATED).matchHeader("authorization", "Bearer ro-ded").post("/mcp/read-only", body => body.params && body.params.name === "uteamup_asset_list").reply(200, ${JSON.stringify(success(1))});`
+      ].join('\n'),
+      requests: [toolCall(1)],
+      env: { UTEAMUP_MCP_PATH: '/mcp/read-only' }
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.responses).toEqual([success(1)]);
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+});

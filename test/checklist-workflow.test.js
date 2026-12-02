@@ -34,6 +34,9 @@ function runProxy(tool, status, backendReply, expectedCalls = 1) {
     'const nock = require("nock");',
     'const { isDeepStrictEqual } = require("node:util");',
     'nock.disableNetConnect();',
+    // The proxy reads the credential's tenant routing entry from the shared API
+    // before routing; dedicated disabled keeps data on the shared origin.
+    'nock("https://api.test.com").persist().post("/mcp", body => body.params && body.params.name === "uteamup_tenant_api_directory_get").reply(200, { jsonrpc: "2.0", id: "directory", result: { content: [{ type: "text", text: JSON.stringify({ tenantGuid: "9b9f653b-3529-4b64-9d3d-6ea4960edf2d", isDedicatedApiEnabled: false }) }] } });',
     'nock("https://api.test.com").get("/oauth/authorize").query(true).times(' + expectedCalls + ').reply(302, "", { location: "http://localhost:3000/callback?code=fixture-code" });',
     'nock("https://api.test.com").post("/oauth/token").times(' + expectedCalls + ').reply(200, { access_token: "fixture-access-token", token_type: "Bearer", expires_in: 3600 });',
     'let calls = 0;',
@@ -58,6 +61,7 @@ function runProxy(tool, status, backendReply, expectedCalls = 1) {
     timeout: 10000,
   });
   expect(child.error).toBeUndefined();
+  if (child.status !== 0) console.error(`PROXY_CHILD_STDERR (status=${child.status} signal=${child.signal}):\n${child.stderr}`);
   expect(child.status).toBe(0);
   const proof = child.stderr.match(/PROXY_PROOF:([^\n]+)/);
   expect(proof).not.toBeNull();
