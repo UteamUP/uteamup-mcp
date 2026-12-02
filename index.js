@@ -23,7 +23,7 @@ const { buildMcpForwardHeaders } = require('./lib/mcp-http-headers');
 const { parseSseMessages, selectResponse, looksLikeSse } = require('./lib/sse');
 const {
   buildDirectoryRequest,
-  parseDirectoryRows,
+  parseDirectoryEntry,
   resolveDedicatedRoute,
   DedicatedRoutingCache
 } = require('./lib/dedicated-routing');
@@ -688,7 +688,7 @@ async function refreshDirectory() {
       const request = buildDirectoryRequest(requestId);
       const response = await postWithTokenRetry(
         request, requestId, JSON.stringify(request), config.baseUrl, { forwardNotifications: false });
-      const route = resolveDedicatedRoute(parseDirectoryRows(response), config.baseUrl);
+      const route = resolveDedicatedRoute(parseDirectoryEntry(response), config.baseUrl);
       const previous = routingCache.setRoute(route);
       pruneTokenCache(route);
       if (!previous
@@ -765,12 +765,8 @@ function dedicatedUnavailableError(origin, err) {
  * @returns {Promise<object|null>} JSON-RPC 2.0 response object
  */
 async function forwardWithRouting(request, requestId, data) {
-  // The read-only pilot serves a fixed five-tool catalogue with no directory
-  // surface for API-key identities; it stays on the configured origin.
-  if (config.mcpPath === '/mcp/read-only') {
-    return postWithTokenRetry(request, requestId, data, config.baseUrl);
-  }
-
+  // Both /mcp and /mcp/read-only expose the credential-scoped directory tool
+  // (UTE-2973), so user and API-key identities on either path route the same way.
   let route;
   try {
     route = await resolveRoute();

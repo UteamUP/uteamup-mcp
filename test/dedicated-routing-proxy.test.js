@@ -3,7 +3,10 @@
 /**
  * Dedicated-tenant routing through the real stdio proxy (UTE-2843 / UTE-2964).
  * Only the HTTPS backends are mocked; OAuth, directory discovery, routing,
- * token isolation and failure handling are production code.
+ * token isolation and failure handling are production code. The directory is
+ * the credential-scoped UTE-2973 contract: `uteamup_tenant_api_directory_get`
+ * with {} on both /mcp and /mcp/read-only, returning exactly
+ * {tenantGuid, isDedicatedApiEnabled, dedicatedApiUrl}.
  */
 
 const path = require('path');
@@ -30,13 +33,14 @@ const success = id => ({
 });
 const listSuccess = id => ({ jsonrpc: '2.0', id, result: { tools: [] } });
 
-const enabledRows = url => [{ guid: TENANT_GUID, isDedicatedApiEnabled: true, dedicatedApiUrl: url }];
-const disabledRows = [{ guid: TENANT_GUID, isDedicatedApiEnabled: false }];
+const enabledEntry = url => ({ tenantGuid: TENANT_GUID, isDedicatedApiEnabled: true, dedicatedApiUrl: url });
+const disabledEntry = { tenantGuid: TENANT_GUID, isDedicatedApiEnabled: false };
 
 /**
  * Runs the real proxy with mocked shared and dedicated backends. The snippet
- * helpers `oauth(origin, token)`, `directory(rows)` and the nock scopes are
- * defined in the child; `nock.disableNetConnect()` makes any unmocked call fail.
+ * helpers `oauth(origin, token, mcpPath)`, `directory(entry, mcpPath)` and the
+ * nock scopes are defined in the child; `nock.disableNetConnect()` makes any
+ * unmocked call fail.
  */
 function runProxy({ backend, requests, closeAfter = requests.length, sequential = false, env = {} }) {
   const bootstrap = [
@@ -45,13 +49,13 @@ function runProxy({ backend, requests, closeAfter = requests.length, sequential 
     `const BASE = ${JSON.stringify(BASE)};`,
     `const DEDICATED = ${JSON.stringify(DEDICATED)};`,
     `const DEDICATED2 = ${JSON.stringify(DEDICATED2)};`,
-    'function oauth(origin, token) {',
+    'function oauth(origin, token, mcpPath = "/mcp") {',
     '  nock(origin).get("/oauth/authorize").query(true).reply(302, "", { location: "http://localhost:3000/callback?code=fixture-code" });',
-    '  nock(origin).post("/oauth/token", body => body.resource === origin + "/mcp").reply(200, { access_token: token, token_type: "Bearer", expires_in: 3600 });',
+    '  nock(origin).post("/oauth/token", body => body.resource === origin + mcpPath).reply(200, { access_token: token, token_type: "Bearer", expires_in: 3600 });',
     '}',
-    'function directory(rows) {',
-    '  nock(BASE).post("/mcp", body => body.params && body.params.name === "uteamup_tenant_get_my_tenants")',
-    '    .reply(200, { jsonrpc: "2.0", id: "directory", result: { content: [{ type: "text", text: JSON.stringify(rows) }] } });',
+    'function directory(entry, mcpPath = "/mcp") {',
+    '  nock(BASE).post(mcpPath, body => body.params && body.params.name === "uteamup_tenant_api_directory_get")',
+    '    .reply(200, { jsonrpc: "2.0", id: "directory", result: { content: [{ type: "text", text: JSON.stringify(entry) }] } });',
     '}',
     backend,
     'process.on("exit", () => process.stderr.write("\\nPROXY_PROOF:" + JSON.stringify({ pending: nock.pendingMocks() }) + "\\n"));',
@@ -121,7 +125,7 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     const result = await runProxy({
       backend: [
         'oauth(BASE, "shared-token");',
-        `directory(${JSON.stringify(disabledRows)});`,
+        `directory(${JSON.stringify(disabledEntry)});`,
         `nock(BASE).matchHeader("authorization", "Bearer shared-token").post("/mcp", body => body.params && body.params.name === "uteamup_asset_list").reply(200, ${JSON.stringify(success(1))});`
       ].join('\n'),
       requests: [toolCall(1)]
@@ -136,7 +140,7 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     const result = await runProxy({
       backend: [
         'oauth(BASE, "shared-token");',
-        `directory([{ guid: ${JSON.stringify(TENANT_GUID)} }]);`,
+        `directory({ tenantGuid: ${JSON.stringify(TENANT_GUID)} });`,
         `nock(BASE).matchHeader("authorization", "Bearer shared-token").post("/mcp", body => body.params && body.params.name === "uteamup_asset_list").reply(200, ${JSON.stringify(success(1))});`
       ].join('\n'),
       requests: [toolCall(1)]
@@ -153,7 +157,7 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     const result = await runProxy({
       backend: [
         'oauth(BASE, "shared-token");',
-        `directory(${JSON.stringify(enabledRows(DEDICATED))});`,
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
         'oauth(DEDICATED, "ded-token");',
         `nock(DEDICATED).matchHeader("authorization", "Bearer ded-token").post("/mcp", body => body.params && body.params.name === "uteamup_asset_list").times(2).reply(200, (uri, body) => {`,
         '  const { id } = typeof body === "string" ? JSON.parse(body) : body;',
@@ -171,6 +175,7 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
   }, TEST_TIMEOUT_MS);
 
   test.each([
+    ['null URL', null],
     ['plain HTTP', 'http://insecure.test.com'],
     ['embedded credentials', 'https://user:pass@vesturberg.test.com'],
     ['query string', 'https://vesturberg.test.com?x=1']
@@ -178,7 +183,7 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     const result = await runProxy({
       backend: [
         'oauth(BASE, "shared-token");',
-        `directory(${JSON.stringify(enabledRows(url))});`
+        `directory(${JSON.stringify(enabledEntry(url))});`
       ].join('\n'),
       requests: [toolCall(1)]
     });
@@ -196,10 +201,10 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     const result = await runProxy({
       backend: [
         'oauth(BASE, "shared-token");',
-        `directory(${JSON.stringify(enabledRows(DEDICATED))});`,
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
         'oauth(DEDICATED, "ded-token");',
         'nock(DEDICATED).post("/mcp").reply(503, "");',
-        `directory(${JSON.stringify(enabledRows(DEDICATED))});`
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`
       ].join('\n'),
       requests: [toolsList(1)]
     });
@@ -218,7 +223,7 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     const result = await runProxy({
       backend: [
         'oauth(BASE, "shared-token");',
-        `directory(${JSON.stringify(enabledRows(DEDICATED))});`,
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
         'oauth(DEDICATED, "ded-token");',
         `nock(DEDICATED).post("/mcp").reply(400, ${JSON.stringify({ jsonrpc: '2.0', id: 1, error: rpcError })});`
       ].join('\n'),
@@ -235,10 +240,10 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     const result = await runProxy({
       backend: [
         'oauth(BASE, "shared-token");',
-        `directory(${JSON.stringify(enabledRows(DEDICATED))});`,
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
         'oauth(DEDICATED, "ded-token");',
         'nock(DEDICATED).post("/mcp").reply(503, "");',
-        `directory(${JSON.stringify(disabledRows)});`,
+        `directory(${JSON.stringify(disabledEntry)});`,
         `nock(BASE).matchHeader("authorization", "Bearer shared-token").post("/mcp", body => body.method === "tools/list").reply(200, ${JSON.stringify(listSuccess(1))});`
       ].join('\n'),
       requests: [toolsList(1)]
@@ -253,10 +258,10 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     const result = await runProxy({
       backend: [
         'oauth(BASE, "shared-token");',
-        `directory(${JSON.stringify(enabledRows(DEDICATED))});`,
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
         'oauth(DEDICATED, "ded-token");',
         'nock(DEDICATED).post("/mcp").reply(503, "");',
-        `directory(${JSON.stringify(enabledRows(DEDICATED2))});`,
+        `directory(${JSON.stringify(enabledEntry(DEDICATED2))});`,
         'oauth(DEDICATED2, "moved-token");',
         `nock(DEDICATED2).matchHeader("authorization", "Bearer moved-token").post("/mcp", body => body.method === "tools/list").reply(200, ${JSON.stringify(listSuccess(1))});`
       ].join('\n'),
@@ -275,13 +280,13 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     const result = await runProxy({
       backend: [
         'oauth(BASE, "shared-token");',
-        `directory(${JSON.stringify(enabledRows(DEDICATED))});`,
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
         'oauth(DEDICATED, "ded-stale");',
         'oauth(DEDICATED, "ded-fresh");',
         'nock(DEDICATED).matchHeader("authorization", "Bearer ded-stale").post("/mcp").reply(401, "");',
         'nock(DEDICATED).matchHeader("authorization", "Bearer ded-fresh").post("/mcp").reply(401, "");',
         'oauth(BASE, "shared-token-2");',
-        `directory(${JSON.stringify(disabledRows)});`,
+        `directory(${JSON.stringify(disabledEntry)});`,
         `nock(BASE).matchHeader("authorization", "Bearer shared-token-2").post("/mcp", body => body.method === "tools/list").reply(200, ${JSON.stringify(listSuccess(1))});`
       ].join('\n'),
       requests: [toolsList(1)]
@@ -296,7 +301,7 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     const result = await runProxy({
       backend: [
         'oauth(BASE, "shared-token");',
-        'nock(BASE).post("/mcp", body => body.params && body.params.name === "uteamup_tenant_get_my_tenants").reply(503, "");'
+        'nock(BASE).post("/mcp", body => body.params && body.params.name === "uteamup_tenant_api_directory_get").reply(503, "");'
       ].join('\n'),
       requests: [toolCall(1)]
     });
@@ -308,12 +313,32 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     expect(result.pending).toEqual([]);
   }, TEST_TIMEOUT_MS);
 
-  test('keeps the read-only pilot on the configured origin (no directory surface)', async () => {
+  test('keeps read-only data on the shared origin when the directory declares dedicated disabled', async () => {
     const result = await runProxy({
       backend: [
-        'nock(BASE).get("/oauth/authorize").query(true).reply(302, "", { location: "http://localhost:3000/callback?code=fixture-code" });',
-        `nock(BASE).post("/oauth/token", body => body.resource === BASE + "/mcp/read-only").reply(200, { access_token: "ro-token", token_type: "Bearer", expires_in: 3600 });`,
-        `nock(BASE).matchHeader("authorization", "Bearer ro-token").post("/mcp/read-only").reply(200, ${JSON.stringify(success(1))});`
+        'oauth(BASE, "ro-token", "/mcp/read-only");',
+        `directory(${JSON.stringify(disabledEntry)}, "/mcp/read-only");`,
+        `nock(BASE).matchHeader("authorization", "Bearer ro-token").post("/mcp/read-only", body => body.params && body.params.name === "uteamup_asset_list").reply(200, ${JSON.stringify(success(1))});`
+      ].join('\n'),
+      requests: [toolCall(1)],
+      env: { UTEAMUP_MCP_PATH: '/mcp/read-only' }
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.responses).toEqual([success(1)]);
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  test('routes read-only data to the dedicated origin with a read-only resource-bound token', async () => {
+    // The dedicated read-only token exchange only matches
+    // resource=DEDICATED/mcp/read-only, and the data mock only accepts that
+    // token: a shared or full-MCP token replayed here hits the disabled network.
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "ro-shared", "/mcp/read-only");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))}, "/mcp/read-only");`,
+        'oauth(DEDICATED, "ro-ded", "/mcp/read-only");',
+        `nock(DEDICATED).matchHeader("authorization", "Bearer ro-ded").post("/mcp/read-only", body => body.params && body.params.name === "uteamup_asset_list").reply(200, ${JSON.stringify(success(1))});`
       ].join('\n'),
       requests: [toolCall(1)],
       env: { UTEAMUP_MCP_PATH: '/mcp/read-only' }

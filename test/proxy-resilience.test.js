@@ -32,9 +32,9 @@ function runProxy({ backend, requests, closeAfter = requests.length, sequential 
     'const { Readable } = require("stream");',
     'nock.disableNetConnect();',
     `const BASE = ${JSON.stringify(BASE_URL)};`,
-    // The proxy reads the tenant directory from the shared API before routing.
-    // An empty list means no dedicated tenant, so data stays on BASE as before.
-    'nock(BASE).post("/mcp", body => body.params && body.params.name === "uteamup_tenant_get_my_tenants").persist().reply(200, { jsonrpc: "2.0", id: "directory", result: { content: [{ type: "text", text: "[]" }] } });',
+    // The proxy reads the credential's tenant routing entry from the shared API
+    // before routing. Dedicated disabled keeps data on BASE as before.
+    'nock(BASE).post("/mcp", body => body.params && body.params.name === "uteamup_tenant_api_directory_get").persist().reply(200, { jsonrpc: "2.0", id: "directory", result: { content: [{ type: "text", text: JSON.stringify({ tenantGuid: "9b9f653b-3529-4b64-9d3d-6ea4960edf2d", isDedicatedApiEnabled: false }) }] } });',
     'function oauth(token) {',
     '  nock(BASE).get("/oauth/authorize").query(true).reply(302, "", { location: "http://localhost:3000/callback?code=fixture-code" });',
     '  nock(BASE).post("/oauth/token").reply(200, { access_token: token, token_type: "Bearer", expires_in: 3600 });',
