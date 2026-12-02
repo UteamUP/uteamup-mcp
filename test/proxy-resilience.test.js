@@ -40,7 +40,7 @@ function runProxy({ backend, requests, closeAfter = requests.length, sequential 
     // The proxy reads the credential's tenant routing entry from the shared API
     // before routing. Dedicated disabled keeps data on BASE as before.
     needsDirectory
-      ? `nock(BASE).post(${JSON.stringify(mcpPath)}, body => body.params && body.params.name === "uteamup_tenant_api_directory_get").persist().reply(200, { jsonrpc: "2.0", id: "directory", result: { content: [{ type: "text", text: JSON.stringify({ tenantGuid: "9b9f653b-3529-4b64-9d3d-6ea4960edf2d", isDedicatedApiEnabled: false }) }] } });`
+      ? `nock(BASE).persist().post(${JSON.stringify(mcpPath)}, body => body.params && body.params.name === "uteamup_tenant_api_directory_get").reply(200, { jsonrpc: "2.0", id: "directory", result: { content: [{ type: "text", text: JSON.stringify({ tenantGuid: "9b9f653b-3529-4b64-9d3d-6ea4960edf2d", isDedicatedApiEnabled: false }) }] } });`
       : '',
     'function oauth(token) {',
     '  nock(BASE).get("/oauth/authorize").query(true).reply(302, "", { location: "http://localhost:3000/callback?code=fixture-code" });',
