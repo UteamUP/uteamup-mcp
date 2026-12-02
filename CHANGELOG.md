@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.11.0-beta.9](https://github.com/UteamUP/uteamup-mcp/compare/2.10.5-beta.9...2.11.0-beta.9) (2026-12-02)
+
+
+### Features
+
+* route MCP data calls to dedicated tenant API origins (UTE-2964) ([#67](https://github.com/UteamUP/uteamup-mcp/issues/67)) ([c897a50](https://github.com/UteamUP/uteamup-mcp/commit/c897a50c4728c0249fb5b05fcd6d9691c6dd053d))
+
 ## [2.10.5-beta.9](https://github.com/UteamUP/uteamup-mcp/compare/2.10.4-beta.9...2.10.5-beta.9) (2026-12-01)
 
 
