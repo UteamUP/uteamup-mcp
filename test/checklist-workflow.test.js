@@ -61,6 +61,7 @@ function runProxy(tool, status, backendReply, expectedCalls = 1) {
     timeout: 10000,
   });
   expect(child.error).toBeUndefined();
+  if (child.status !== 0) console.error(`PROXY_CHILD_STDERR (status=${child.status} signal=${child.signal}):\n${child.stderr}`);
   expect(child.status).toBe(0);
   const proof = child.stderr.match(/PROXY_PROOF:([^\n]+)/);
   expect(proof).not.toBeNull();
