@@ -320,10 +320,13 @@ describe('MCP proxy resilience (real stdio proxy, mocked backend)', () => {
 
   test('releases an expired token refresh that keeps trickling and recovers tools/list', async () => {
     const authorize = 'nock(BASE).get("/oauth/authorize").query(true).reply(302, "", { location: "http://localhost:3000/callback?code=fixture-code" });';
+    // The directory lookup consumes the first token exchange; the 1 s token is stale
+    // within the refresh margin, so the data call refreshes once more before succeeding.
+    const authorizeTwice = 'nock(BASE).get("/oauth/authorize").query(true).times(2).reply(302, "", { location: "http://localhost:3000/callback?code=fixture-code" });';
     const result = await runProxy({
       backend: [
-        authorize,
-        'nock(BASE).post("/oauth/token").reply(200, { access_token: "first-token", expires_in: 1 });',
+        authorizeTwice,
+        'nock(BASE).post("/oauth/token").times(2).reply(200, { access_token: "first-token", expires_in: 1 });',
         `nock(BASE).matchHeader("authorization", "Bearer first-token").post("/mcp").reply(200, ${JSON.stringify(success(1))});`,
         authorize,
         'nock(BASE).post("/oauth/token").reply(200, () => trickle());',
