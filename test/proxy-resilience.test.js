@@ -133,13 +133,18 @@ describe('MCP proxy resilience (real stdio proxy, mocked backend)', () => {
       _meta: { 'io.modelcontextprotocol/clientInfo': { name: clientName, version: '1.0' } }
     };
     const feedback = {
-      code: 'entry_validation_required', saved: false, saveStatus: 'not_saved',
+      code: 'entry_validation_required', status: 'needs_input', saved: false, saveStatus: 'not_saved',
       missingFields: [{ field: 'entryReview.intent', question: 'Corrective work, completed event, or informational note?' }],
       invalidFields: [{ field: 'entryReview.code', code: 'ambiguous_code', candidateCodeGuids: ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222'] }],
-      safetyRecommendations: ['Escalate immediate danger without waiting for this record.']
+      safetyRecommendations: ['Escalate immediate danger without waiting for this record.'],
+      questions: [{ field: 'entryReview.intent', question: 'Corrective work, completed event, or informational note?' }]
     };
     const reply = { jsonrpc: '2.0', id: 2433, result: {
-      isError: true, content: [{ type: 'text', text: JSON.stringify(feedback) }], structuredContent: feedback
+      content: [
+        { type: 'text', text: 'The record was not saved. Ask the user before retrying.' },
+        { type: 'text', text: JSON.stringify(feedback) }
+      ],
+      structuredContent: feedback
     } };
     const result = await runProxy({
       backend: [
