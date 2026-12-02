@@ -22,6 +22,12 @@ const { retryWithBackoff } = require('./lib/retry');
 const { buildMcpForwardHeaders } = require('./lib/mcp-http-headers');
 const { parseSseMessages, selectResponse, looksLikeSse } = require('./lib/sse');
 const {
+  buildDirectoryRequest,
+  parseDirectoryRows,
+  resolveDedicatedRoute,
+  DedicatedRoutingCache
+} = require('./lib/dedicated-routing');
+const {
   BoundedLineBuffer,
   ProxyTransportError,
   attachRequestDeadline,
@@ -113,10 +119,13 @@ if (args.includes('--validate-config')) {
   process.exit(0);
 }
 
-// Token cache
-let accessToken = null;
-let tokenExpiry = null;
-let pendingTokenRequest = null;
+// Token cache is per origin: an RFC 8707 token is bound to the exact resource it
+// was issued for, so a shared-issued token is never replayed on a dedicated
+// origin and vice versa. Entries for origins no longer in use are pruned so a
+// tenant or account change cannot leave stale cross-tenant credentials behind.
+const tokenCache = new Map();
+const routingCache = new DedicatedRoutingCache();
+let pendingDirectoryRefresh = null;
 let requestIdCounter = 0;
 const OAUTH_REDIRECT_URI = 'http://localhost:3000/callback';
 const STDIN_CLOSE_GRACE_MS = 2000;
@@ -180,47 +189,96 @@ function generatePKCE() {
 }
 
 /**
- * Gets an OAuth access token, using cached token if still valid.
+ * Gets the token cache entry for one origin, creating it on first use.
+ * @param {string} origin normalized HTTPS origin
+ * @returns {{accessToken: string|null, tokenExpiry: number|null, pendingTokenRequest: Promise|null}}
+ */
+function getTokenEntry(origin) {
+  let entry = tokenCache.get(origin);
+  if (!entry) {
+    entry = { accessToken: null, tokenExpiry: null, pendingTokenRequest: null };
+    tokenCache.set(origin, entry);
+  }
+  return entry;
+}
+
+/**
+ * Gets an OAuth access token for one origin, using the cached token if still valid.
  * Implements full OAuth 2.0 Authorization Code + PKCE flow with retry logic.
+ * The token is requested with that origin's MCP resource (RFC 8707), so it is
+ * accepted only by the server it was issued for.
+ * @param {string} [origin] normalized HTTPS origin; defaults to the shared bootstrap API
  * @returns {Promise<string>} JWT access token valid for the backend-reported lifetime
  * @throws {Error} If authentication fails or credentials are invalid
  */
-async function getAccessToken() {
+async function getAccessToken(origin = config.baseUrl) {
+  const entry = getTokenEntry(origin);
   // Return cached token if still valid (with refresh margin)
   const refreshMargin = config.tokenRefreshMargin * 1000; // Convert to ms
-  if (accessToken && tokenExpiry && Date.now() < tokenExpiry - refreshMargin) {
+  if (entry.accessToken && entry.tokenExpiry && Date.now() < entry.tokenExpiry - refreshMargin) {
     recordCacheHit();
     trace('Using cached access token', {
-      expiresAt: new Date(tokenExpiry).toISOString(),
-      remainingMs: tokenExpiry - Date.now()
+      origin,
+      expiresAt: new Date(entry.tokenExpiry).toISOString(),
+      remainingMs: entry.tokenExpiry - Date.now()
     });
-    return accessToken;
+    return entry.accessToken;
   }
 
   // Requests run concurrently, so share one OAuth flow instead of starting one per request.
-  if (!pendingTokenRequest) {
-    pendingTokenRequest = requestNewAccessToken().finally(() => {
-      pendingTokenRequest = null;
+  if (!entry.pendingTokenRequest) {
+    entry.pendingTokenRequest = requestNewAccessToken(origin).finally(() => {
+      entry.pendingTokenRequest = null;
     });
   }
-  return pendingTokenRequest;
+  return entry.pendingTokenRequest;
 }
 
 /**
  * Drops the cached token after the backend rejected it, unless a newer token
  * has already replaced it.
+ * @param {string} origin normalized HTTPS origin the token belongs to
  * @param {string} rejectedToken
  */
-function clearAccessToken(rejectedToken) {
-  if (accessToken === rejectedToken) {
-    accessToken = null;
-    tokenExpiry = null;
+function clearAccessToken(origin, rejectedToken) {
+  const entry = tokenCache.get(origin);
+  if (entry && entry.accessToken === rejectedToken) {
+    entry.accessToken = null;
+    entry.tokenExpiry = null;
   }
 }
 
-async function requestNewAccessToken() {
+/**
+ * Forgets every cached token and the routing decision after the credentials
+ * themselves were rejected (logout / account-switch analog): the next request
+ * must bootstrap again from the authoritative directory before using any origin.
+ */
+function resetCredentialState() {
+  tokenCache.clear();
+  routingCache.invalidate();
+}
+
+/**
+ * Drops token entries for origins that are no longer the bootstrap origin or
+ * the current dedicated origin, so a tenant or URL change cannot leave stale
+ * cross-tenant credentials cached.
+ * @param {{mode: string, origin: string}} route
+ */
+function pruneTokenCache(route) {
+  const keep = new Set([config.baseUrl]);
+  if (route.mode === 'dedicated') {
+    keep.add(route.origin);
+  }
+  for (const origin of tokenCache.keys()) {
+    if (!keep.has(origin)) {
+      tokenCache.delete(origin);
+    }
+  }
+}
+
+async function requestNewAccessToken(origin) {
   recordCacheMiss();
-  info('Getting new access token');
+  info('Getting new access token', { origin });
 
   const stopTimer = startTimer('oauth_flow');
 
@@ -243,13 +301,13 @@ async function requestNewAccessToken() {
 
           trace('Requesting authorization code', { scope });
 
-          const authorizeUrl = new URL('/oauth/authorize', config.baseUrl);
+          const authorizeUrl = new URL('/oauth/authorize', origin);
           authorizeUrl.search = authParams.toString();
           const authRequest = https.get(authorizeUrl, {
             // UTEAMUP-SEC-2026-05-02-008: TLS verification is on by default;
-            // UTEAMUP_INSECURE_TLS=1 opts in for self-signed dev certs.
-            // Production host (api.uteamup.com) ignores the flag.
-            rejectUnauthorized: !config.insecureTLS,
+            // UTEAMUP_INSECURE_TLS=1 opts in for self-signed dev certs on the
+            // configured loopback bootstrap backend only, never a dedicated origin.
+            rejectUnauthorized: !(config.insecureTLS && origin === config.baseUrl),
             timeout: config.requestTimeout
           }, (res) => {
             const location = res.headers.location || '';
@@ -312,7 +370,7 @@ async function requestNewAccessToken() {
       client_id: config.apiKey,
       client_secret: config.secret,
       code_verifier: verifier,
-      resource: new URL(config.mcpPath, config.baseUrl).href
+      resource: new URL(config.mcpPath, origin).href
     }).toString();
 
     const tokenResponse = await retryWithBackoff(
@@ -320,14 +378,14 @@ async function requestNewAccessToken() {
         return new Promise((resolve, reject) => {
           trace('Exchanging authorization code for access token');
 
-          const req = https.request(new URL('/oauth/token', config.baseUrl), {
+          const req = https.request(new URL('/oauth/token', origin), {
             method: 'POST',
             headers: {
               'Content-Type': 'application/x-www-form-urlencoded',
               'Content-Length': Buffer.byteLength(tokenData)
             },
             // UTEAMUP-SEC-2026-05-02-008: see authorize handler above.
-            rejectUnauthorized: !config.insecureTLS,
+            rejectUnauthorized: !(config.insecureTLS && origin === config.baseUrl),
             timeout: config.requestTimeout
           }, async (res) => {
             try {
@@ -372,18 +430,20 @@ async function requestNewAccessToken() {
       }
     );
 
-    accessToken = tokenResponse.accessToken;
-    tokenExpiry = Date.now() + (tokenResponse.expiresInSeconds * 1000);
+    const entry = getTokenEntry(origin);
+    entry.accessToken = tokenResponse.accessToken;
+    entry.tokenExpiry = Date.now() + (tokenResponse.expiresInSeconds * 1000);
 
     const duration = stopTimer();
     recordOAuthAttempt(true, duration);
 
     info('Access token obtained successfully', {
-      expiresAt: new Date(tokenExpiry).toISOString(),
+      origin,
+      expiresAt: new Date(entry.tokenExpiry).toISOString(),
       durationMs: duration
     });
 
-    return accessToken;
+    return entry.accessToken;
   } catch (err) {
     const duration = stopTimer();
     recordOAuthAttempt(false, duration);
@@ -449,10 +509,14 @@ function createBackendHttpError(statusCode, responseData) {
  * @param {object} request - JSON-RPC 2.0 request object
  * @param {string} requestId - Unique request ID for tracing
  * @param {string} data - Serialized request body
- * @param {string} token - OAuth access token
+ * @param {string} token - OAuth access token issued for this origin
+ * @param {string} origin - Normalized HTTPS origin to post to
+ * @param {object} [options]
+ * @param {boolean} [options.forwardNotifications=true] - Forward SSE notifications to the client;
+ *   false for the proxy's internal directory read, which must not leak onto the client stream
  * @returns {Promise<object|null>} JSON-RPC 2.0 response object, or null for an acknowledged notification
  */
-function postToBackend(request, requestId, data, token) {
+function postToBackend(request, requestId, data, token, origin, { forwardNotifications = true } = {}) {
   return retryWithBackoff(
     async () => {
       return new Promise((resolvePromise, rejectPromise) => {
@@ -466,7 +530,7 @@ function postToBackend(request, requestId, data, token) {
           rejectPromise(err);
         };
 
-        const req = https.request(new URL(config.mcpPath, config.baseUrl), {
+        const req = https.request(new URL(config.mcpPath, origin), {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${token}`,
@@ -477,7 +541,7 @@ function postToBackend(request, requestId, data, token) {
             ...buildMcpForwardHeaders(request)
           },
           // UTEAMUP-SEC-2026-05-02-008: see authorize handler above.
-          rejectUnauthorized: !config.insecureTLS,
+          rejectUnauthorized: !(config.insecureTLS && origin === config.baseUrl),
           timeout: config.requestTimeout
         }, async (res) => {
           try {
@@ -515,8 +579,10 @@ function postToBackend(request, requestId, data, token) {
               debug('Detected SSE format, parsing...', { requestId });
               const { response: parsed, notifications } = selectResponse(
                 parseSseMessages(responseData), request.id);
-              for (const notification of notifications) {
-                process.stdout.write(JSON.stringify(notification) + '\n');
+              if (forwardNotifications) {
+                for (const notification of notifications) {
+                  process.stdout.write(JSON.stringify(notification) + '\n');
+                }
               }
               if (parsed) {
                 trace('SSE parsed successfully', {
@@ -575,10 +641,184 @@ function postToBackend(request, requestId, data, token) {
 }
 
 /**
- * Forwards a JSON-RPC 2.0 MCP request to the backend.
+ * Posts one request to one origin, replaying it once with a fresh token on a
+ * 401 (the backend rejected the token before running anything, so the replay is
+ * safe even for tools/call). When the fresh token is rejected too, all cached
+ * credentials and the routing decision are dropped: the next request must
+ * bootstrap again from the authoritative directory.
+ * @param {object} request - JSON-RPC 2.0 request object
+ * @param {string} requestId - Unique request ID for tracing
+ * @param {string} data - Serialized request body
+ * @param {string} origin - Normalized HTTPS origin
+ * @param {object} [options] - see postToBackend
+ * @returns {Promise<object|null>} JSON-RPC 2.0 response object
+ */
+async function postWithTokenRetry(request, requestId, data, origin, options) {
+  let token = await getAccessToken(origin);
+  try {
+    return await postToBackend(request, requestId, data, token, origin, options);
+  } catch (err) {
+    if (err?.statusCode !== 401) throw err;
+
+    info('Backend rejected the access token, re-authenticating once', { requestId, origin });
+    clearAccessToken(origin, token);
+    token = await getAccessToken(origin);
+    try {
+      return await postToBackend(request, requestId, data, token, origin, options);
+    } catch (retryErr) {
+      if (retryErr?.statusCode !== 401) throw retryErr;
+      resetCredentialState();
+      throw createHttpError('Authentication failed: the backend rejected the access token', 401);
+    }
+  }
+}
+
+/**
+ * Reads the authoritative tenant directory from the shared bootstrap API and
+ * caches the routing decision. Concurrent requests share one refresh. Tokens
+ * for origins the new decision no longer uses are pruned before any further
+ * credential use, so a tenant, URL or account change cannot route with stale
+ * cross-tenant state.
+ * @returns {Promise<{mode: string, tenantGuid: string|null, origin: string}>}
+ */
+async function refreshDirectory() {
+  if (!pendingDirectoryRefresh) {
+    pendingDirectoryRefresh = (async () => {
+      const requestId = generateRequestId();
+      const request = buildDirectoryRequest(requestId);
+      const response = await postWithTokenRetry(
+        request, requestId, JSON.stringify(request), config.baseUrl, { forwardNotifications: false });
+      const route = resolveDedicatedRoute(parseDirectoryRows(response), config.baseUrl);
+      const previous = routingCache.setRoute(route);
+      pruneTokenCache(route);
+      if (!previous
+        || previous.mode !== route.mode
+        || previous.origin !== route.origin
+        || previous.tenantGuid !== route.tenantGuid) {
+        info('Resolved tenant API route', {
+          mode: route.mode,
+          origin: route.origin,
+          tenantGuid: route.tenantGuid
+        });
+      }
+      return route;
+    })().finally(() => {
+      pendingDirectoryRefresh = null;
+    });
+  }
+  return pendingDirectoryRefresh;
+}
+
+/**
+ * Returns the fresh authoritative routing decision, refreshing the directory
+ * when the cache is absent or stale. A stale cache never routes.
+ * @returns {Promise<{mode: string, tenantGuid: string|null, origin: string}>}
+ */
+async function resolveRoute() {
+  const fresh = routingCache.getFreshRoute();
+  if (fresh) {
+    return fresh;
+  }
+  return refreshDirectory();
+}
+
+/**
+ * A failed request may only be replayed on another origin when the backend
+ * provably did not execute it (401/403) or the method is a retry-safe protocol
+ * read. Mutating tools/call with an ambiguous failure is surfaced to the client
+ * instead, so a retry cannot double-apply a write.
+ * @param {string} method
+ * @param {Error} err
+ * @returns {boolean}
+ */
+function isSafeReplay(method, err) {
+  return err?.statusCode === 401
+    || err?.statusCode === 403
+    || getMcpRetryLimit(method, 1) > 0;
+}
+
+/**
+ * Builds the recoverable error for a dedicated endpoint failure. The message is
+ * client-safe and tells the caller the directory was re-checked and to retry.
+ * @param {string} origin
+ * @param {Error} err
+ * @returns {ProxyTransportError}
+ */
+function dedicatedUnavailableError(origin, err) {
+  const detail = err instanceof ProxyTransportError
+    ? err.message
+    : (err?.code ? `network error ${err.code}` : 'the endpoint did not respond');
+  return new ProxyTransportError(
+    `The tenant's dedicated API endpoint (${origin}) is unavailable: ${detail}. `
+    + 'The tenant directory was re-checked on the shared API; retry shortly.');
+}
+
+/**
+ * Routes one client request to the authoritative data origin. The shared API
+ * stays the bootstrap/directory authority; while the directory declares a
+ * dedicated endpoint enabled, data never falls back to the shared origin. On a
+ * dedicated failure the directory is refreshed once: only a disabled/absent
+ * declaration (or a changed URL) moves the call, and only when replay is safe.
+ * @param {object} request - JSON-RPC 2.0 request object
+ * @param {string} requestId - Unique request ID for tracing
+ * @param {string} data - Serialized request body
+ * @returns {Promise<object|null>} JSON-RPC 2.0 response object
+ */
+async function forwardWithRouting(request, requestId, data) {
+  // The read-only pilot serves a fixed five-tool catalogue with no directory
+  // surface for API-key identities; it stays on the configured origin.
+  if (config.mcpPath === '/mcp/read-only') {
+    return postWithTokenRetry(request, requestId, data, config.baseUrl);
+  }
+
+  let route;
+  try {
+    route = await resolveRoute();
+  } catch (err) {
+    throw new ProxyTransportError(
+      `The tenant API directory could not be read from ${config.baseUrl}; retry shortly. `
+      + `(${toPublicErrorMessage(err)})`);
+  }
+
+  if (route.mode === 'blocked') {
+    throw new ProxyTransportError(
+      'The tenant has a dedicated API enabled but no valid HTTPS URL is registered; '
+      + 'requests are held fail-closed. Ask the tenant administrator to fix the dedicated API endpoint.');
+  }
+
+  if (route.mode !== 'dedicated') {
+    return postWithTokenRetry(request, requestId, data, config.baseUrl);
+  }
+
+  try {
+    return await postWithTokenRetry(request, requestId, data, route.origin);
+  } catch (err) {
+    // A deliberate 4xx business rejection (other than auth or rate-limit) means
+    // the dedicated endpoint answered; forward its error verbatim with no fallback.
+    const status = err?.statusCode;
+    const availabilityFailure = !status || status === 401 || status === 429 || status >= 500;
+    if (!availabilityFailure) throw err;
+
+    let refreshed = null;
+    try {
+      refreshed = await refreshDirectory();
+    } catch {
+      // The directory itself is unreachable: stay fail-closed on the last
+      // authoritative decision instead of guessing a shared fallback.
+    }
+
+    if (refreshed && refreshed.mode !== 'blocked' && refreshed.origin !== route.origin
+      && isSafeReplay(request.method, err)) {
+      return postWithTokenRetry(request, requestId, data, refreshed.origin);
+    }
+
+    throw dedicatedUnavailableError(route.origin, err);
+  }
+}
+
+/**
+ * Forwards a JSON-RPC 2.0 MCP request to the authoritative backend origin.
  * Handles both plain JSON and Server-Sent Events (SSE) response formats.
- * A 401 means the backend rejected the token before running anything, so the
- * request is replayed once with a fresh token (safe even for tools/call).
  * @param {object} request - JSON-RPC 2.0 request object
  * @param {string} requestId - Unique request ID for tracing
  * @returns {Promise<object>} JSON-RPC 2.0 response object
@@ -600,24 +840,7 @@ async function forwardRequest(request, requestId) {
       bodyLength: requestBytes
     });
 
-    let token = await getAccessToken();
-    let response;
-    try {
-      response = await postToBackend(request, requestId, data, token);
-    } catch (err) {
-      if (err?.statusCode !== 401) throw err;
-
-      info('Backend rejected the access token, re-authenticating once', { requestId });
-      clearAccessToken(token);
-      token = await getAccessToken();
-      try {
-        response = await postToBackend(request, requestId, data, token);
-      } catch (retryErr) {
-        if (retryErr?.statusCode !== 401) throw retryErr;
-        clearAccessToken(token);
-        throw createHttpError('Authentication failed: the backend rejected the access token', 401);
-      }
-    }
+    const response = await forwardWithRouting(request, requestId, data);
 
     const duration = stopTimer();
     recordRequest(true, duration, request.method);
@@ -652,7 +875,7 @@ if (args.includes('--test-auth')) {
       console.error('');
       console.error('✅ Authentication successful!');
       console.error(`   Token obtained in ${duration}ms`);
-      console.error(`   Token expires: ${new Date(tokenExpiry).toISOString()}`);
+      console.error(`   Token expires: ${new Date(getTokenEntry(config.baseUrl).tokenExpiry).toISOString()}`);
       printMetrics();
       process.exit(0);
     } catch (err) {

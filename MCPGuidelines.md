@@ -147,6 +147,42 @@ The backend is the OAuth 2.1 authorization server for `/mcp` and `/mcp/read-only
   company domain (then linked). Accounts with local two-factor sign-in use the consent flow. `CanLinkAsync`
   (current licensed member, assistant linking on) applies as for consent. No refresh token is issued.
 
+## Dedicated tenant API routing (UTE-2843)
+
+The shared API (`UTEAMUP_API_BASE_URL`, default `https://api.uteamup.com`) stays the
+bootstrap and **directory authority**. For the full `/mcp` path the proxy reads the
+credential's tenant directory once after OAuth through the backend tool
+`uteamup_tenant_get_my_tenants` (camelCase `guid`, `isDedicatedApiEnabled`,
+`dedicatedApiUrl`; null fields are omitted) and routes **all client data traffic** to
+the tenant's dedicated origin while the directory declares it enabled. Routing is
+generic — any dedicated tenant is routed, never a per-tenant override.
+
+Rules (`lib/dedicated-routing.js` + the routing transport in `index.js`):
+
+- Only an enabled tenant with a bare HTTPS origin (no userinfo, path, query or
+  fragment) is usable; the API path is appended exactly once. An enabled tenant with
+  a missing/invalid URL is held **fail-closed** (recoverable error), never sent to the
+  shared origin.
+- Tokens are cached **per origin**: a dedicated token is obtained from the dedicated
+  origin's own OAuth endpoints with `resource=<dedicated>/mcp` (RFC 8707). A
+  shared-issued token is never replayed on a dedicated origin, or vice versa.
+- The routing decision is cached for 60 s; a stale cache never routes. On a dedicated
+  failure the proxy refreshes the authoritative directory once. Data returns to the
+  shared origin **only** when the fresh directory says dedicated disabled/absent (or
+  the URL changed), and a failed call is replayed only when the backend provably did
+  not execute it (401/403) or the method is retry-safe. Otherwise the client gets a
+  recoverable "retry shortly" error — never a silent shared fallback.
+- Credential rejection (both tokens 401) drops every cached token and the routing
+  decision; tenant/URL changes prune tokens for origins no longer in use, so no stale
+  cross-tenant credentials survive a switch or logout.
+- The read-only pilot (`/mcp/read-only`) serves a fixed five-tool catalogue with no
+  directory surface for API-key identities; it stays on the configured origin.
+
+Tests: `test/dedicated-routing.test.js` (decision/validation/cache unit) and
+`test/dedicated-routing-proxy.test.js` (real stdio proxy, mocked shared + dedicated
+backends: no URL, valid route, malformed URL, unavailable endpoint, directory
+disable/URL change, credential rejection, read-only).
+
 ## Upload tickets (large files)
 
 `uteamup_document_create_upload_ticket` returns a single-use URL (`PUT /api/mcp/upload-tickets/{token}`) valid
@@ -359,6 +395,7 @@ These behaviors are load-bearing. Any PR that changes them needs an accompanying
 | Notifications (no `id` field) forwarded but produce no response | `index.js` request dispatch | `integration.test.js` |
 | Retry on network + 429 + 5xx; fail fast on 4xx | `lib/retry.js` | `retry.test.js` |
 | Token refresh before the configured margin | `index.js` token cache | `metrics.test.js` / `integration.test.js` |
+| Dedicated tenant routing: shared directory authority, per-origin tokens, fail-closed | `lib/dedicated-routing.js` / `index.js` routing transport | `dedicated-routing.test.js` / `dedicated-routing-proxy.test.js` |
 | Sensitive substrings redacted in logs | `lib/logger.js` | `logger.test.js` |
 
 Do NOT regress these without a corresponding spec update and migration note in the PR description.
