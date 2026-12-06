@@ -97,7 +97,7 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 
 - Identifiers are GUIDs. Search or list first and reuse the returned GUID; never invent one and
   never use integer ids. Do not use the integer tools `uteamup_vendor_update`,
-  `uteamup_vendor_delete`, `uteamup_contact_get`, `uteamup_contract_get`,
+  `uteamup_contact_get`, `uteamup_contract_get`,
   `uteamup_contract_update`, `uteamup_contract_delete`.
 - Editing an existing vendor's details is not available through MCP with GUIDs; ask the user to
   edit the vendor in the web app.
