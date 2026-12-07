@@ -69,6 +69,31 @@ describe('MCP AI governance CI contracts', () => {
     expect(verdict).toBe('floor-ok');
   });
 
+  test('keeps every transitive minimatch above the patched security floor', () => {
+    // GHSA-g3hv-75wg-m249 (globparts DoS) and GHSA-c859-jr93-m5j4 (escape
+    // mismatch) are only patched in 11.0.8+. glob 13/10 and test-exclude
+    // declare ^10/^9 ranges, so a blanket override is the only way to keep
+    // Jest 30 on a patched matcher without downgrading Jest (UTE-3225).
+    const overrides = packageJson.overrides ?? {};
+    const minVersion = (range) => {
+      const match = /^[\^~>=]*\s*(\d+)\.(\d+)\.(\d+)/.exec(range ?? '');
+      return match ? match.slice(1, 4).map(Number) : null;
+    };
+    const atOrAboveFloor = (v) => v && (v[0] > 11 || (v[0] === 11 && (v[1] > 0 || v[2] >= 8)));
+
+    const overrideFloor = atOrAboveFloor(minVersion(overrides.minimatch))
+      ? 'floor-ok'
+      : `floor-violated: minimatch override must stay at or above 11.0.8; overrides=${JSON.stringify(overrides)}`;
+    expect(overrideFloor).toBe('floor-ok');
+
+    const lockfile = JSON.parse(readRepositoryFile('package-lock.json'));
+    const vulnerable = Object.entries(lockfile.packages ?? {})
+      .filter(([packagePath]) => /(^|\/)node_modules\/minimatch$/.test(packagePath))
+      .filter(([, meta]) => !atOrAboveFloor(minVersion(meta.version)))
+      .map(([packagePath, meta]) => `${packagePath}@${meta.version}`);
+    expect(vulnerable).toEqual([]);
+  });
+
   test('uses a tracked lockfile and reproducible CI install', () => {
     const ignoredPaths = readRepositoryFile('.gitignore')
       .split('\n')
