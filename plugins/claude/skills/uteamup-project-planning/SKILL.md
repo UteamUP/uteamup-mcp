@@ -57,6 +57,8 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_project_change_requests_create` / `_submit` | Formal scope/date/budget change | `projectGuid`, `model`, `requestGuid` |
 | `uteamup_project_comments_add` | Decision or note on the project | `projectGuid`, `model` (`text`, `isDecision`) |
 | `uteamup_user_search` | Owner, members, assignees | `searchFilter` |
+| `uteamup_codecatalog_search` | Find a KKS or other industry designation | `query`, `limit` |
+| `uteamup_workorder_create` | Create a reviewed project task directly | `title`, `description`, `idempotencyKey`, `projectGuid`, optional `codeCatalogEntryGuid` |
 | `uteamup_workorder_search` / `uteamup_workorder_get` | Existing work orders to link | `searchFilter`, `workorderGuid` |
 | `uteamup_part_search` | BOM part lookup | `searchTerm`, `maxResults` |
 | `uteamup_location_list` | Project site | `search` |
@@ -86,6 +88,10 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
    - Suggest: `uteamup_project_suggest_wbs` returns stages and tasks (charges AI credits; say
      so and ask first). Let the user edit the list, then `uteamup_project_apply_wbs` with the
      reviewed `stages` only.
+   - For a task against a KKS/industry designation, search with the code as text and confirm
+     the matching catalog entry and project. Use `uteamup_workorder_create` with `projectGuid`,
+     the result's `guid` as `codeCatalogEntryGuid`, and a stable `idempotencyKey`. The catalog
+     link needs no asset. Verify both links on the returned work order.
    - Link existing work: `uteamup_workorder_search`, then
      `uteamup_project_stage_assign_workorder`.
    - Order tasks: `uteamup_project_dependencies_add` with `model`
