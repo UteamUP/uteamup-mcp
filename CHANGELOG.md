@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.11.2-beta.9](https://github.com/UteamUP/uteamup-mcp/compare/2.11.1-beta.9...2.11.2-beta.9) (2026-12-07)
+
+
+### Bug Fixes
+
+* patch transitive minimatch and sync vendor skill guidance ([#70](https://github.com/UteamUP/uteamup-mcp/issues/70)) ([9f28fea](https://github.com/UteamUP/uteamup-mcp/commit/9f28fea35e1cad9e041135ef9598ad1f85ced0a9))
+
+
+### Tests
+
+* **bugsandfeatures:** add test cases for preferred model management (UTE-3504) ([#72](https://github.com/UteamUP/uteamup-mcp/issues/72)) ([9d704e1](https://github.com/UteamUP/uteamup-mcp/commit/9d704e1c76bd561dd26a0ae68ed2b33ea14968d3))
+
 ## [2.11.1-beta.9](https://github.com/UteamUP/uteamup-mcp/compare/2.11.0-beta.9...2.11.1-beta.9) (2026-12-02)
 
 
