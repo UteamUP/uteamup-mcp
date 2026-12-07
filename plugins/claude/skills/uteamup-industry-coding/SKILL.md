@@ -80,8 +80,11 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 5. To create reviewed project work against a designation, use `uteamup_workorder_create`
    with the selected `guid` as `codeCatalogEntryGuid`, the confirmed `projectGuid` and
    an `idempotencyKey`. An asset is not required for a direct catalog link.
-6. For history or open work on a code, use `uteamup_codecatalog_history` (`codeGuid`) or
-   `uteamup_codingsystem_workorders` (`codeBranchPrefix`).
+6. Verify a direct catalog link with `uteamup_workorder_get` on the saved work order GUID
+   and compare `codeCatalogEntryGuid` with the chosen entry. For code history, use
+   `uteamup_codecatalog_history` (`codeGuid`). The legacy branch lookup
+   `uteamup_codingsystem_workorders` (`codeBranchPrefix`) finds work through assigned assets.
+   Neither lookup verifies work orders linked only through the direct catalog entry.
 
 ### B. Tag an asset with an industry code
 1. Resolve the asset GUID with `uteamup_asset_search`. If several match, ask which one.
