@@ -1,6 +1,6 @@
 ---
 name: uteamup-workorder-triage
-description: Turns a fault report into a well-formed UteamUP work order through the UteamUP MCP server. Finds the asset or location, checks for open work orders on that asset to avoid duplicates, proposes priority and EN 13306 maintenance type, creates the work order (directly or from a template) after the user confirms, then assigns it, attaches checklists, adds notes and updates status. Use when the user says things like "the conveyor is making a grinding noise, raise a job", "create a work order for the leaking valve in the boiler room", "log a fault on pump 3 and give it to Anna", "triage this breakdown", "put this job on hold", or "mark the work order in progress".
+description: Turns a fault report into a well-formed UteamUP work order through the UteamUP MCP server. Finds the asset, location or industry code, checks for open work orders on that asset to avoid duplicates, proposes priority and EN 13306 maintenance type, creates the work order (directly or from a template) after the user confirms, then assigns it, attaches checklists, adds notes and updates status. Use when the user says things like "the conveyor is making a grinding noise, raise a job", "create a work order for the leaking valve in the boiler room", "log a fault on pump 3 and give it to Anna", "triage this breakdown", "put this job on hold", or "mark the work order in progress".
 license: Proprietary
 compatibility: Requires the UteamUP MCP server (https://api.uteamup.com/mcp or the @uteamup/mcp-server package) and a signed-in UteamUP account.
 metadata:
@@ -37,7 +37,7 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_workorder_template_list` | Find a template by name | `nameFilter`, `isActive` |
 | `uteamup_workorder_template_get` | Template detail (checklists, parts, defaults) | `templateGuid` |
 | `uteamup_workorder_list_preview` | Checklists a new work order will inherit | `assetGuids`, `maintenanceType` |
-| `uteamup_workorder_create` | Create the work order | `title`, `description`, `startUtc`, `dueUtc`, `idempotencyKey`, `priority`, `assetGuid`, `primaryAssigneeGuid`, `isEmergency` |
+| `uteamup_workorder_create` | Create the work order | `title`, `description`, `startUtc`, `dueUtc`, `idempotencyKey`, `priority`, `assetGuid`, `primaryAssigneeGuid`, `isEmergency`, `locationGuid`, `projectGuid`, `codeCatalogEntryGuid` |
 | `uteamup_workorder_template_create_from_template_by_guid` | Create an open work order from a template | `templateGuid`, `overrides` |
 | `uteamup_workorder_classify` | Set the EN 13306 maintenance type | `workorderGuid`, `maintenanceType` |
 | `uteamup_user_search` | Find the technician by name or email | `searchFilter` |
@@ -82,12 +82,17 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
    `uteamup_workorder_template_list` with `nameFilter`. If one fits, read it with
    `uteamup_workorder_template_get`. Optionally call `uteamup_workorder_list_preview` with
    `assetGuids` and `maintenanceType` to see which checklists will attach automatically.
-7. **Confirm the draft.** Show title, description, asset or location, priority, type, planned
+   For work against a KKS/industry designation, search `uteamup_codecatalog_search` with
+   the code as text and confirm the matching hierarchy and name. Use its `guid` as
+   `codeCatalogEntryGuid` with the intended `projectGuid` in direct creation. A direct
+   catalog link does not require an asset. Never choose unrelated equipment to satisfy intake.
+7. **Confirm the draft.** Show title, description, asset, location or industry code, project if applicable, priority, type, planned
    start and due (UTC), assignee, and template if any. Wait for a clear yes.
 8. **Create once.** Generate one new GUID string as `idempotencyKey` and keep it; reuse the same
    key and identical arguments only to retry this exact request.
    - Without template: `uteamup_workorder_create` with `title`, `description`, `startUtc`,
-     `dueUtc`, `idempotencyKey`, `priority`, `assetGuid`, and `primaryAssigneeGuid` if known.
+     `dueUtc`, `idempotencyKey`, `priority`, and the confirmed references
+     (`assetGuid`, `locationGuid`, `codeCatalogEntryGuid`, `projectGuid`, `primaryAssigneeGuid` as applicable).
    - With template: `uteamup_workorder_template_create_from_template_by_guid` with
      `templateGuid` and `overrides` (`name`, `description`, `priority`, `maintenanceType`,
      `assetGuid`, `locationGuid`, `primaryAssigneeGuid`, `startDateUtc`, `dueDateUtc`,

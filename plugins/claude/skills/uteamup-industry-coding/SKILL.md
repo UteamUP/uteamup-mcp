@@ -30,6 +30,7 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_tenant_get_my_tenants` | Companies the user belongs to | – |
 | `uteamup_tenant_industry_profiles_get` | Primary and additional industry profiles of the company | – |
 | `uteamup_codingsystem_list` | Coding systems available to the company | – |
+| `uteamup_codecatalog_search` | Find active KKS and other catalog entries by code or name | `query`, `limit` |
 | `uteamup_codingsystem_tree` | Browse the catalog one level at a time | `codingSystemGuid`, `parentGuid` (omit for roots) |
 | `uteamup_codingsystem_search_assets` | Assets whose code starts with a prefix | `codePrefix` |
 | `uteamup_codingsystem_workorders` | Work orders under a code branch | `codeBranchPrefix` |
@@ -70,9 +71,16 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
    name, code and status; do not print full records.
 3. For "what code does asset Y have", find the asset with `uteamup_asset_search` and read
    its code fields from the result.
-4. To find a catalog entry, walk `uteamup_codingsystem_tree` from the roots, passing each
-   chosen node's `externalGuid` as `parentGuid`. Stop when the node's display code matches.
-5. For history or open work on a code, use `uteamup_codecatalog_history` (`codeGuid`) or
+4. To find a catalog entry, start with `uteamup_codecatalog_search` and pass the code as
+   text (including short codes such as `"S"` and leading zeros such as `"001"`). Exact matches
+   rank above prefixes. Compare `displayCode`, `name` and `codingSystemGuid` before
+   choosing a `guid`; ask which entry the user means if ambiguous. Browse the tree for
+   hierarchy context only. An empty search means no matching active catalog entry; a
+   display-only register node without a persisted GUID is not a selectable entry.
+5. To create reviewed project work against a designation, use `uteamup_workorder_create`
+   with the selected `guid` as `codeCatalogEntryGuid`, the confirmed `projectGuid` and
+   an `idempotencyKey`. An asset is not required for a direct catalog link.
+6. For history or open work on a code, use `uteamup_codecatalog_history` (`codeGuid`) or
    `uteamup_codingsystem_workorders` (`codeBranchPrefix`).
 
 ### B. Tag an asset with an industry code
@@ -144,7 +152,6 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 
 - Tagging a **location** with an industry (KKS/RDS) code: catalog assignment works on assets
   only. Locations can carry compliance codes. Ask the user to do it in the web app if needed.
-- Searching the code catalog by code text: walk `uteamup_codingsystem_tree` instead.
 - Failure-code categories cannot be listed by name; `categoryId` filters need a known id.
 
 ## Examples

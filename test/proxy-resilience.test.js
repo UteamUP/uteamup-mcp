@@ -126,6 +126,56 @@ function runProxy({ backend, requests, closeAfter = requests.length, sequential 
 }
 
 describe('MCP proxy resilience (real stdio proxy, mocked backend)', () => {
+  test('preserves catalog discovery, literal KKS queries and reviewed project linkage', async () => {
+    const searchTool = 'uteamup_codecatalog_search';
+    const createTool = 'uteamup_workorder_create';
+    const call = (id, name, args) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+    const data = (id, payload) => ({ jsonrpc: '2.0', id, result: { content: [{ type: 'text', text: JSON.stringify(payload) }] } });
+    const projectGuid = '11223344-1122-4122-8122-112233441122';
+    const row = (guid, code, displayCode, name) => ({
+      guid, code, displayCode, name, codingSystemGuid: '23456789-1234-4123-8123-123456789012',
+      levelName: 'Function', levelOrder: 2, isPrimaryIdentifier: true
+    });
+    const station = row('24123456-1234-4123-8123-123456789012', 'S', 'FOL S', 'Stöðvarhús');
+    const prefix = row('25234567-1234-4123-8123-123456789012', 'SA', 'FOL SA', 'Station annex');
+    const otherBranch = row('26345678-1234-4123-8123-123456789012', 'S', 'KRO S', 'Stöðvarhús');
+    const queries = ['S', 's', 'SA', '001', '1LBA20', 'NOT-FOUND'];
+    const results = [[station, otherBranch, prefix], [station, otherBranch, prefix], [prefix],
+      [row('27456789-1234-4123-8123-123456789012', '001', 'FOL 001', 'Equipment')],
+      [row('28567890-1234-4123-8123-123456789012', '1LBA20', 'FOL 1LBA20', 'System')], []];
+    const createArgs = {
+      title: 'Inspect station', description: 'Inspect the station building as agreed',
+      projectGuid, codeCatalogEntryGuid: station.guid, idempotencyKey: 'ute-3541-fixture',
+      entryReview: { intent: 'corrective_action', safetyConcern: false, classificationConfirmed: true, code: 'S' }
+    };
+    const requests = [
+      { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+      ...queries.map((query, i) => call(i + 2, searchTool, { query, limit: 5 })),
+      call(8, createTool, createArgs)
+    ];
+    const responses = [
+      { jsonrpc: '2.0', id: 1, result: { tools: [{ name: searchTool, inputSchema: {
+        type: 'object', properties: { query: { type: 'string' }, limit: { type: 'integer' } }, required: ['query']
+      } }] } },
+      ...results.map((rows, i) => data(i + 2, rows)),
+      data(8, { guid: '29678901-1234-4123-8123-123456789012', projectGuid, codeCatalogEntryGuid: station.guid })
+    ];
+    const result = await runProxy({
+      backend: [
+        'oauth("fixture-token");',
+        'const { isDeepStrictEqual } = require("node:util");',
+        `const requests = ${JSON.stringify(requests)};`,
+        `const responses = ${JSON.stringify(responses)};`,
+        'requests.forEach((request, i) => nock(BASE).matchHeader("authorization", "Bearer fixture-token")',
+        '  .post("/mcp", body => isDeepStrictEqual(body, request)).reply(200, responses[i]));'
+      ].join('\n'),
+      requests, sequential: true
+    });
+    expect(result.status).toBe(0);
+    expect(result.pending).toEqual([]);
+    expect(result.responses).toEqual(responses);
+  }, TEST_TIMEOUT_MS);
+
   test.each(['Claude', 'OpenAI', 'other MCP client'])('preserves operational validation feedback for %s', async clientName => {
     const args = {
       model: { content: 'Pump is making an unusual sound' },
