@@ -236,6 +236,27 @@ describe('Workorder completion MCP tool', () => {
     expect(response.body.result.content[0].text).toContain('FailureAssetNotLinked: ');
   });
 
+  test('forwards resolveLinkedAlert boolean unchanged', async () => {
+    const linkedArgs = { workorderGuid, resolveLinkedAlert: true };
+    const receipt = {
+      workorderGuid,
+      ticketId: 'WO-1042',
+      name: 'Replace pump seal',
+      status: 'Completed',
+      linkedAlertResolved: true,
+    };
+
+    const response = await call(
+      'uteamup_workorder_complete',
+      linkedArgs,
+      successReply(receipt),
+    );
+
+    expect(nock.isDone()).toBe(true);
+    expect(response.status).toBe(200);
+    expect(JSON.parse(response.body.result.content[0].text)).toEqual(receipt);
+  });
+
   const tools = [{ name: 'UteamupWorkorderComplete', args }];
   describeJsonRpcCompliance(call, tools);
   describe401Unauthorized(BASE_URL, tools);
