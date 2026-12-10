@@ -60,6 +60,14 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_compliance_code_create` | Attach a compliance code | `model` (`code`, `complianceStandardGuid`, `entityType`, `entityGuid`, `notes`, `externalReference`) |
 | `uteamup_compliance_code_update` | Correct or deactivate a compliance code | `id`, `model` (full values plus `isActive`) |
 | `uteamup_location_list` | Find a location GUID | `search`, `page`, `pageSize` |
+| `uteamup_codecatalog_overview` | Code 360°: everything linked to a code and its child codes | `entryGuid` |
+| `uteamup_codecatalog_requirements` | Skills and certificates needed to work on a code (own and inherited) | `entryGuid` |
+| `uteamup_codecatalog_set_requirements` | Replace the skills and certificates set on a code | `entryGuid`, `model` (`skills` [`skillGuid`, `minimumProficiencyLevel`], `certificateGuids`) |
+| `uteamup_codecatalog_criticality_queue` | Open work orders and alerts ranked A → B → C by the code's criticality | `page`, `pageSize`, `criticality`, `kind`, `search` |
+| `uteamup_codingglossary_list` | Glossary of abbreviations and plant terms | `query` |
+| `uteamup_codingglossary_create` | Add a glossary term | `term`, `definition` |
+| `uteamup_codingglossary_update` | Change a glossary term | `termGuid`, `term`, `definition` |
+| `uteamup_codingglossary_remove` | Remove a glossary line | `termGuid` |
 
 ## Workflow
 
@@ -127,6 +135,25 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
    `complianceStandardGuid`, `entityType` and `entityGuid`.
 5. To retire a code, read it, then call `uteamup_compliance_code_update` with the same
    values and `isActive: false`.
+
+### F. Code 360°, criticality, requirements and glossary
+1. For "what is going on at this code", call `uteamup_codecatalog_overview` with the entry
+   GUID. It rolls up the code and all child codes. A null count means the user may not see
+   that kind of record; say so instead of reporting zero.
+2. Criticality classes are A, B and C. A code without its own class inherits the class of the
+   nearest parent that has one (`criticality.isInherited`, `sourceDisplayCode`). To set or
+   clear a code's own class, confirm and call `uteamup_codingsystem_update_entry_by_guid`
+   with `model.criticality` (`"A"`, `"B"`, `"C"`, or `""` to inherit from the parent).
+3. A provisional code (`isProvisional: true`) waits for approval. To approve it, confirm and
+   call `uteamup_codingsystem_update_entry_by_guid` with `model.isProvisional: false`
+   (needs Coding.Update).
+4. For "what should we work on first", call `uteamup_codecatalog_criticality_queue`; filter
+   with `criticality` (A, B, C, D or none) and `kind` (workorder or alert).
+5. Requirements are inherited down the tree. Read them with `uteamup_codecatalog_requirements`.
+   `uteamup_codecatalog_set_requirements` replaces the lists set on the code itself (an empty
+   list clears them); show the before and after and get a yes first.
+6. Explain abbreviations with `uteamup_codingglossary_list`. Before adding a term, list to
+   check it is not there; a duplicate is refused with `duplicate_resource`.
 
 ## Rules
 
