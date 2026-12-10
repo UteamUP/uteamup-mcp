@@ -1,0 +1,26 @@
+# Trivy configuration for UteamUP_MCP
+# Used automatically by `trivy fs .` locally and by .github/workflows/trivy.yml in CI.
+
+severity:
+  - HIGH
+  - CRITICAL
+
+exit-code: 1
+
+format: table
+
+scan:
+  scanners:
+    - vuln
+    - secret
+    - misconfig
+  skip-dirs:
+    - .git
+    - "**/node_modules"
+    - "**/dist"
+    - "**/coverage"
+
+vulnerability:
+  ignore-unfixed: false
+
+timeout: 10m0s
