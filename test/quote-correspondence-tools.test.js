@@ -24,6 +24,16 @@ describe('Quote correspondence over the generic MCP proxy', () => {
     expect(list[0].customerReplies).toEqual(quote.customerReplies);
   });
 
+  it('confirms only the revision displayed by the preview', async () => {
+    const args = { quoteRequestGuid: quoteGuid, projectGuid };
+    const revision = '2dae7cae-fef5-4ba6-8c99-f0c37acbac81';
+    const preview = result(await call('send', { ...args, confirmed: false },
+      successReply({ sent: false, requiresConfirmation: true, quoteRequest: { revision } })));
+    expect(preview.requiresConfirmation).toBe(true);
+    const send = { ...args, confirmed: true, reviewedRevision: preview.quoteRequest.revision };
+    expect(result(await call('send', send, successReply({ sent: true })))).toEqual({ sent: true });
+  });
+
   it('records an existing customer response with no new price or sender', async () => {
     const model = { bodyText: 'Tuesday works.' };
     const args = { quoteRequestGuid: quoteGuid, projectGuid, model };
