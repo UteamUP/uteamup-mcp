@@ -24,6 +24,14 @@ describe('Quote correspondence over the generic MCP proxy', () => {
     expect(list[0].customerReplies).toEqual(quote.customerReplies);
   });
 
+  it('records an existing customer response with no new price or sender', async () => {
+    const model = { bodyText: 'Tuesday works.' };
+    const args = { quoteRequestGuid: quoteGuid, projectGuid, model };
+    const received = { ...model, isInboundEmail: false };
+    const offer = { externalGuid: quoteGuid, customerReplies: [received] };
+    expect(result(await call('record_customer_reply', args, successReply(offer)))).toEqual(offer);
+  });
+
   it('forwards read-only routing switches', async () => {
     const routes = { supplierQuotes: true, customerOffers: false, captureReplies: true, scheduledReports: false };
     expect(result(await call('mail_routes', {}, successReply(routes)))).toEqual(routes);
