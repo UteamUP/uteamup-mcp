@@ -1,0 +1,37 @@
+'use strict';
+
+const nock = require('nock');
+const { TEST_BASE_URL, callMcpTool, successReply, errorReply } = require('./helpers/mcp-test-helpers');
+
+describe('Quote correspondence over the generic MCP proxy', () => {
+  const projectGuid = '327526aa-3100-44d7-9e58-963ecd49f97c';
+  const workorderGuid = '59efb4cd-f52d-48be-b30e-4a0230705180';
+  const quoteGuid = 'cb4fcbb4-be1c-4c7e-a6e8-4c71c8e7700f';
+  const call = (action, args, response) => callMcpTool(TEST_BASE_URL, 'fixture-only',
+    'uteamup_workorder_quote_request_' + action, args, response, args);
+  const result = response => JSON.parse(response.body.result.content[0].text);
+
+  afterEach(() => nock.cleanAll());
+
+  it.each([{ workorderGuid }, { projectGuid }])('links a purchase to the right quote for %j', async args => {
+    const purchase = { quoteGuid, orderNumber: 'PO-20', workorderGuid, totalAmount: 100, currencyCode: 'ISK' };
+    const quote = { externalGuid: quoteGuid, customerReplies: [
+      { senderEmail: 'client@example.com', bodyText: 'Can you deliver on Friday?', isInboundEmail: true, attachmentNames: ['plan.pdf'] },
+    ] };
+    const orders = result(await call('orders', args, successReply([purchase])));
+    const list = result(await call('list', args, successReply([quote])));
+    expect(orders[0].quoteGuid).toEqual(list[0].externalGuid);
+    expect(list[0].customerReplies).toEqual(quote.customerReplies);
+  });
+
+  it('forwards read-only routing switches', async () => {
+    const routes = { supplierQuotes: true, customerOffers: false, captureReplies: true, scheduledReports: false };
+    expect(result(await call('mail_routes', {}, successReply(routes)))).toEqual(routes);
+  });
+
+  it('preserves a denied purchase lookup', async () => {
+    const response = await call('orders', { projectGuid }, errorReply(-32003, 'Permission denied'));
+    expect(response.body.error.code).toBe(-32003);
+    expect(response.body.result).toBeUndefined();
+  });
+});
