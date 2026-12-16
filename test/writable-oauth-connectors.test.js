@@ -1,10 +1,11 @@
 /**
- * Writable (mcp:full) OAuth connector manifests — UTE-493.
+ * Writable (mcp:full) OAuth connector manifests — UTE-493, activated and verified UTE-4775.
  *
- * Pins the staged full-scope connector manifests for Claude and OpenAI to
+ * Pins the full-scope connector manifests for Claude and OpenAI to
  * https://api.uteamup.com/mcp with mcp:full, keeps them free of API-key
- * material, and guards that no marketplace/registry listing publishes them
- * before the activation checklist in docs/writable-connectors.md is complete.
+ * material, and guards that no marketplace/registry listing publishes them:
+ * they are custom-connector flows until the directory reviews in
+ * docs/writable-connectors.md are complete.
  */
 
 const fs = require('fs');
@@ -68,7 +69,7 @@ describe('Writable (mcp:full) OAuth connector manifests', () => {
     expect(auth.defaultScopes).toEqual(['mcp:read']);
   });
 
-  test('no marketplace listing publishes the writable connectors before activation', () => {
+  test('no marketplace listing publishes the writable connectors: they are custom-connector flows only', () => {
     const claude = readJson('.claude-plugin/marketplace.json');
     expect(claude.plugins.map(p => p.name)).toEqual(['uteamup', 'uteamup-zcode']);
     expect(claude.plugins.map(p => p.source)).toEqual(['./plugins/claude', './plugins/uteamup-zcode']);
@@ -82,5 +83,15 @@ describe('Writable (mcp:full) OAuth connector manifests', () => {
     expect(fs.existsSync(path.join(root, 'docs/writable-connectors.md'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'plugins/claude-full/README.txt'))).toBe(true);
     expect(fs.existsSync(path.join(root, 'plugins/openai-full/README.txt'))).toBe(true);
+  });
+
+  test('writable connector readmes carry the verified status instead of the staged one (UTE-4775)', () => {
+    for (const dir of ['plugins/claude-full', 'plugins/openai-full']) {
+      const readme = fs.readFileSync(path.join(root, dir, 'README.txt'), 'utf8');
+      expect(readme).toContain('STATUS (2026-12-16): verified on production');
+      expect(readme).toContain('https://api.uteamup.com/mcp');
+      expect(readme).not.toMatch(/staged|not yet activated/i);
+      expect(readme).toContain('docs/writable-connectors.md');
+    }
   });
 });
