@@ -51,7 +51,8 @@ holds a license; a link ends (401 `invalid_token`) when that stops being true:
   the UteamUP consent page on first use.
 
 The assistant uses the member's own permissions in the chosen company, and only the read
-tools below. Access tokens last 60 minutes and refresh tokens rotate on every use. A member
+tools below — it cannot create projects, stages, work orders or project materials. For that, use
+the [full (writable) connector](#full-writable-access-for-claude-and-chatgpt). Access tokens last 60 minutes and refresh tokens rotate on every use. A member
 disconnects under **Profile → Accounts**; an administrator sees and revokes every link in the
 API Keys tab, or with the `uteamup_assistant_connection_list` /
 `uteamup_assistant_connection_revoke` MCP tools. Turning the company setting off stops all
@@ -65,8 +66,8 @@ secret as **Client Secret**). Grok only supports sign-in, so use the option abov
 Tenant administrators retain the normal key quotas, expiration, IP restrictions, rate
 limits, rotation, and revocation controls.
 
-Only the existing asset list, asset search, asset-by-GUID, work-order list and work-order
-search tools are advertised. Current UPMate capability settings, role permissions and
+Only the existing asset list, asset search, asset-by-GUID, work-order list, work-order search and
+tenant API directory tools are advertised. Current UPMate capability settings, role permissions and
 tenant scope are checked before discovery and invocation. Guessed write/admin tool calls
 are denied before execution. The read-only endpoint also rejects a key if its persisted
 role gains a write or wildcard permission, or if the key is revoked, expired or rotated.
@@ -80,9 +81,47 @@ no separate credential store or tool implementation is required.
 References: [OpenAI custom MCP servers](https://developers.openai.com/api/docs/guides/custom-mcp-server)
 and [Grok connectors](https://docs.x.ai/grok/connectors).
 
-### Full (writable) access for Claude and ChatGPT — staged
+### Full (writable) access for Claude and ChatGPT
 
-Staged, unpublished connectors for the full endpoint `https://api.uteamup.com/mcp` with scope `mcp:full`: you sign in with your own UteamUP account (same consent flow as read-only) and the assistant gets read **and** write access bounded by your role in the company you select — no local `npx` proxy and no copied API key. They live in [`plugins/claude-full`](plugins/claude-full) and [`plugins/openai-full`](plugins/openai-full). They stay staged and unreferenced by any marketplace listing until the backend release that enables user login on `/mcp` is live and verified; see the activation checklist in [docs/writable-connectors.md](docs/writable-connectors.md). Grok Bot will follow when its marketplace allows a full-scope remote connector.
+The read-only connector above looks things up but never changes anything. To let an assistant create
+and update records, connect it to the full endpoint `https://api.uteamup.com/mcp` with scope
+`mcp:full`: you sign in with your own UteamUP account (the same consent flow as read-only) and the
+assistant gets read **and** write access bounded by your role in the company you select — no local
+`npx` proxy and no copied API key.
+
+| Client | How to connect |
+|---|---|
+| Claude.ai / Claude Desktop | **Settings → Connectors → Add custom connector** with the URL `https://api.uteamup.com/mcp`, choose **Sign in now** and **Register automatically**, then approve on the UteamUP consent page. |
+| Claude Code | Add the `mcpServers` entry from [`plugins/claude-full/.mcp.json`](plugins/claude-full/.mcp.json) to your user or project MCP configuration. |
+| ChatGPT / Codex | Add a custom MCP server with the URL `https://api.uteamup.com/mcp` and choose OAuth; ChatGPT registers itself and you approve on the same consent page. |
+
+The company must allow assistant connections (**Company → API Keys → Allow members to connect AI
+assistants**). Accept or decline the cookie notice on the sign-in page before signing in: a visitor
+who has not decided is returned to the sign-in page instead of the consent page.
+
+What the assistant can do there, bounded by your role:
+
+| Task | Tools |
+|---|---|
+| Projects | `uteamup_project_list`, `uteamup_project_get`, `uteamup_project_create`, `uteamup_project_update`, `uteamup_project_archive` |
+| Project stages | `uteamup_project_stage_list`, `uteamup_project_stage_create`, `uteamup_project_stage_update` |
+| Project materials (BOM) | `uteamup_project_bom_list`, `uteamup_project_bom_create`, `uteamup_project_bom_update` |
+| Work orders | `uteamup_workorder_list`, `uteamup_workorder_get`, `uteamup_workorder_create`, `uteamup_workorder_update`, `uteamup_workorder_complete` |
+
+- **Archive, don't delete.** `uteamup_project_archive` is the cleanup for a project with history; its work orders, costs and logs stay.
+- **`uteamup_workorder_create` asks before it saves.** It answers `status: "needs_input"` with the questions to put to the user (for example which asset, location or industry code the work is for, and whether a photo is available). Nothing is saved yet: answer them in `entryReview` and send the call again with the **same** `idempotencyKey`.
+
+Verified on production 16 December 2026 with a signed-in user: sign-in on `/mcp` issued an
+`mcp:full` token, project create/update/archive, stage and BOM create/update, and work-order create
+succeeded, and a stage write to a project outside the user's scope was refused. In ChatGPT the
+project write tools are listed early (and `uteamup_project_archive` is served at all) only once the
+backend change from UTE-4775 is released. Evidence: [`docs/writable-connectors.md`](docs/writable-connectors.md).
+
+The directory listings (Claude Connectors Directory, the ChatGPT directory, Grok, ZCode and MiniMax
+Code) still serve the read-only connector. Until the directory reviews of the writable packages are
+complete, the full connector is the custom-connector flow above; the packages live in
+[`plugins/claude-full`](plugins/claude-full) and [`plugins/openai-full`](plugins/openai-full).
+Grok Bot will follow when its marketplace allows a full-scope remote connector.
 
 **Key Features:**
 - ✅ Automatic OAuth 2.0 + PKCE authentication
@@ -340,14 +379,15 @@ Your AI assistant's permissions are controlled by the **role assigned to your AP
 
 #### Tools list is empty or incomplete
 
-**Cause:** The credential, role, or company configuration does not grant the requested tools.
+**Cause:** The credential, role, or company configuration does not grant the requested tools, or the client is connected to the read-only endpoint.
 
 **Solution:**
 1. Go to **Tenant Settings** → **API Keys** in UteamUP
 2. Confirm the key is active and MCP-enabled for the intended company
 3. Ask a company administrator to check the specific read permissions needed for your workflow
 4. For the remote read-only connector, use a restricted read-only role; write or wildcard grants are not eligible
-5. Reconnect the client to refresh its tool list after an authorized permission change
+5. **The connector cannot create projects, stages, work orders or materials:** the published connector is read-only and shows only the asset, work-order search and tenant API directory tools. Connect the full endpoint `https://api.uteamup.com/mcp` instead (see [Full (writable) access](#full-writable-access-for-claude-and-chatgpt)).
+6. Reconnect the client to refresh its tool list after an authorized permission change
 
 ---
 
