@@ -323,6 +323,27 @@ describe('Industry coding Phase 4 MCP tools', () => {
 
       expect(response.body.error.message).toMatch(/^permission_denied:/);
     });
+
+    it('forwards codeGuid to list only the wells on a code and the codes below it', async () => {
+      const data = parse(await call(PROFILE_LIST, { includeArchived: false, codeGuid }, successReply({
+        summary: { producing: 1, unfinished: 0, shutIn: 1, closed: 0, notInRegister: 1, hottest: { profileGuid, name: 'FG-02', maxTemperatureC: 195 } },
+        maxDepthMd: 600,
+        items: [
+          { profileGuid, name: 'FG-02', codeGuid, displayCode: '1LBA2', status: 'producing', totalDepthMd: 600, intervals: [], conflicts: [], sharesCodeWith: [] },
+        ],
+      })));
+
+      expect(data.items.map((item) => item.name)).toEqual(['FG-02']);
+      expect(data.summary.producing).toBe(1);
+    });
+
+    it('surfaces a code filter without code access as permission denied and an empty code GUID as an invalid argument', async () => {
+      const denied = await call(PROFILE_LIST, { codeGuid }, errorReply(-32000, 'permission_denied: Industrial Coding and Coding.Read are required to list boreholes by code.'));
+      const invalid = await call(PROFILE_LIST, { codeGuid: '00000000-0000-0000-0000-000000000000' }, errorReply(-32000, 'invalid_argument: codeGuid must not be empty'));
+
+      expect(denied.body.error.message).toMatch(/^permission_denied:/);
+      expect(invalid.body.error.message).toMatch(/^invalid_argument:/);
+    });
   });
 
   describe(PROFILE_GET, () => {
