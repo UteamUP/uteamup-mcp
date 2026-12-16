@@ -8,6 +8,7 @@
  *   - uteamup_journal_measurement_suggestion_reject
  *   - uteamup_documentimport_email_inbox
  *   - uteamup_documentimport_email_take_in
+ *   - uteamup_documentimport_email_list_by_code
  *   - uteamup_costbaseline_list / _create / _update / _archive / _restore
  *   - uteamup_stock_item_used_on_codes
  *   - uteamup_maintenanceplan_book
@@ -33,6 +34,7 @@ describe('Industry coding Phase 3 MCP tools', () => {
   const SUGGESTION_REJECT = 'uteamup_journal_measurement_suggestion_reject';
   const EMAIL_INBOX = 'uteamup_documentimport_email_inbox';
   const EMAIL_TAKE_IN = 'uteamup_documentimport_email_take_in';
+  const EMAIL_BY_CODE = 'uteamup_documentimport_email_list_by_code';
   const COST_LIST = 'uteamup_costbaseline_list';
   const COST_CREATE = 'uteamup_costbaseline_create';
   const COST_UPDATE = 'uteamup_costbaseline_update';
@@ -205,6 +207,31 @@ describe('Industry coding Phase 3 MCP tools', () => {
         errorReply(-32000, 'permission_denied: Permission denied: Document.View required'));
 
       expect(response.body.error.message).toContain('Document.View');
+    });
+  });
+
+  describe(EMAIL_BY_CODE, () => {
+    it('lists the emails taken in onto a code and the codes below it', async () => {
+      const data = parse(await call(EMAIL_BY_CODE, { codeGuid }, successReply([
+        { documentGuid, subject: 'Quote for 0LAC10 AP001 seal kit', senderName: 'Vendor Sales', senderEmail: 'sales@vendor.example',
+          sentAt: '2026-11-30T09:00:00Z', attachmentCount: 2, detectedCodes: [], status: 'takenIn' },
+      ])));
+
+      expect(data).toHaveLength(1);
+      expect(data[0]).toMatchObject({ documentGuid, attachmentCount: 2, status: 'takenIn' });
+      expect(data[0]).not.toHaveProperty('id');
+    });
+
+    it('returns an empty list for a code outside the company', async () => {
+      expect(parse(await call(EMAIL_BY_CODE, { codeGuid }, successReply([])))).toEqual([]);
+    });
+
+    it('surfaces a missing Coding.Read as permission denied and an empty code GUID as invalid_argument', async () => {
+      const denied = await call(EMAIL_BY_CODE, { codeGuid }, errorReply(-32000, 'permission_denied: Coding.Read is required to list emails by code.'));
+      const invalid = await call(EMAIL_BY_CODE, { codeGuid: '00000000-0000-0000-0000-000000000000' }, errorReply(-32000, 'invalid_argument: Code GUID must not be empty.'));
+
+      expect(denied.body.error.message).toMatch(/^permission_denied:/);
+      expect(invalid.body.error.message).toMatch(/^invalid_argument:/);
     });
   });
 
@@ -486,6 +513,7 @@ describe('Industry coding Phase 3 MCP tools', () => {
     { name: SUGGESTION_CONFIRM, args: { suggestionGuid } },
     { name: SUGGESTION_REJECT, args: { suggestionGuid } },
     { name: EMAIL_INBOX, args: { status: 'pending' } },
+    { name: EMAIL_BY_CODE, args: { codeGuid } },
     { name: EMAIL_TAKE_IN, args: { documentGuid, codeGuids: [codeGuid] } },
     { name: COST_LIST, args: { includeChildCodes: true } },
     { name: COST_CREATE, args: observationBody },

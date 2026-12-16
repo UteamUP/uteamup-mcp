@@ -3,9 +3,9 @@
  * SCADA alarm log, and borehole profiles for the schematic strip).
  *
  * Backend tool names:
- *   - uteamup_incident_timeline_list / _get / _event_add / _event_update / _event_remove
+ *   - uteamup_incident_timeline_list / _get / _event_list_by_code / _event_add / _event_update / _event_remove
  *   - uteamup_code_lesson_list / _add / _archive
- *   - uteamup_scada_log_import_list / _alarm_list / _alarm_acknowledge / _tag_list
+ *   - uteamup_scada_log_import_list / _alarm_list / _alarm_systems / _alarm_acknowledge / _tag_list
  *   - uteamup_borehole_profile_list / _get / _sync_uos
  *
  * Generic-proxy pattern (nock-mocked backend; no real network calls).
@@ -26,6 +26,7 @@ describe('Industry coding Phase 4 MCP tools', () => {
   const ACCESS_TOKEN = 'test_access_token_industry_coding_phase4';
   const TIMELINE_LIST = 'uteamup_incident_timeline_list';
   const TIMELINE_GET = 'uteamup_incident_timeline_get';
+  const EVENTS_BY_CODE = 'uteamup_incident_timeline_event_list_by_code';
   const EVENT_ADD = 'uteamup_incident_timeline_event_add';
   const EVENT_UPDATE = 'uteamup_incident_timeline_event_update';
   const EVENT_REMOVE = 'uteamup_incident_timeline_event_remove';
@@ -34,6 +35,7 @@ describe('Industry coding Phase 4 MCP tools', () => {
   const LESSON_ARCHIVE = 'uteamup_code_lesson_archive';
   const SCADA_IMPORTS = 'uteamup_scada_log_import_list';
   const SCADA_ALARMS = 'uteamup_scada_log_alarm_list';
+  const SCADA_SYSTEMS = 'uteamup_scada_log_alarm_systems';
   const SCADA_ACK = 'uteamup_scada_log_alarm_acknowledge';
   const SCADA_TAGS = 'uteamup_scada_log_tag_list';
   const PROFILE_LIST = 'uteamup_borehole_profile_list';
@@ -124,6 +126,31 @@ describe('Industry coding Phase 4 MCP tools', () => {
       const response = await call(TIMELINE_GET, { rcaGuid }, errorReply(-32000, 'permission_denied: Permission denied: Coding.Read required'));
 
       expect(response.body.error.message).toContain('Coding.Read');
+    });
+  });
+
+  describe(EVENTS_BY_CODE, () => {
+    it('returns the events on a code and the codes below it with their analysis and cause', async () => {
+      const data = parse(await call(EVENTS_BY_CODE, { codeGuid }, successReply([
+        { eventGuid, rcaGuid, rcaTitle: 'Trip 28 March', codeGuid, displayCode: '1MAV10CP001', shortLabel: 'Oil low', title: 'Oil pressure min min',
+          occurredAt: '2026-03-28T15:14:00Z', ongoing: false, isFuture: false, causeShortLabel: 'Filter' },
+      ])));
+
+      expect(data).toHaveLength(1);
+      expect(data[0]).toMatchObject({ eventGuid, rcaGuid, rcaTitle: 'Trip 28 March', causeShortLabel: 'Filter' });
+      expect(data[0]).not.toHaveProperty('id');
+    });
+
+    it('returns an empty list for a code outside the company', async () => {
+      expect(parse(await call(EVENTS_BY_CODE, { codeGuid }, successReply([])))).toEqual([]);
+    });
+
+    it('surfaces an empty code GUID as invalid_argument and a missing RootCauseAnalysis.Read as permission denied', async () => {
+      const invalid = await call(EVENTS_BY_CODE, { codeGuid: '00000000-0000-0000-0000-000000000000' }, errorReply(-32000, 'invalid_argument: Code GUID must not be empty.'));
+      const denied = await call(EVENTS_BY_CODE, { codeGuid }, errorReply(-32000, 'permission_denied: RootCauseAnalysis.Read is required.'));
+
+      expect(invalid.body.error.message).toMatch(/^invalid_argument:/);
+      expect(denied.body.error.message).toMatch(/^permission_denied:/);
     });
   });
 
@@ -274,6 +301,39 @@ describe('Industry coding Phase 4 MCP tools', () => {
     });
   });
 
+  describe(`${SCADA_ALARMS} for a whole system`, () => {
+    it('forwards includeChildCodes with the code so the rows below it are read too', async () => {
+      const args = { codeGuid, includeChildCodes: true, tripOnly: false, unacknowledgedOnly: false, page: 1, pageSize: 50 };
+      const data = parse(await call(SCADA_ALARMS, args, successReply({ totalCount: 1, items: [{ alarmGuid, importGuid, screenText: '042 MAV10CP001', codeGuid }] })));
+
+      expect(data.totalCount).toBe(1);
+    });
+  });
+
+  describe(SCADA_SYSTEMS, () => {
+    it('returns the alarm counts per system and the rows without a code', async () => {
+      const args = { importGuid, tripOnly: false, unacknowledgedOnly: true };
+      const data = parse(await call(SCADA_SYSTEMS, args, successReply({
+        totalCount: 5,
+        uncodedCount: 2,
+        systems: [
+          { codeGuid, displayCode: 'M', name: 'Main machine sets', alarmCount: 2, unacknowledgedCount: 1, tripCount: 0 },
+          { codeGuid: tagGuid, displayCode: 'L', name: 'Steam, water, gas cycles', alarmCount: 1, unacknowledgedCount: 1, tripCount: 1 },
+        ],
+      })));
+
+      expect(data.systems.map((system) => system.displayCode)).toEqual(['M', 'L']);
+      expect(data.uncodedCount).toBe(2);
+      expect(data.systems[0]).not.toHaveProperty('id');
+    });
+
+    it('surfaces a caller without Industrial Coding or Coding.Read as permission denied', async () => {
+      const response = await call(SCADA_SYSTEMS, {}, errorReply(-32000, 'permission_denied: Industrial Coding and Coding.Read are required to group alarms by code.'));
+
+      expect(response.body.error.message).toMatch(/^permission_denied:/);
+    });
+  });
+
   describe(SCADA_ACK, () => {
     it('acknowledges the given rows', async () => {
       const data = parse(await call(SCADA_ACK, { alarmGuids: [alarmGuid] }, successReply({ acknowledgedCount: 1 })));
@@ -383,6 +443,7 @@ describe('Industry coding Phase 4 MCP tools', () => {
   const tools = [
     { name: TIMELINE_LIST, args: {} },
     { name: TIMELINE_GET, args: { rcaGuid } },
+    { name: EVENTS_BY_CODE, args: { codeGuid } },
     { name: EVENT_ADD, args: { rcaGuid, shortLabel: 'x', title: 'x', rowLabel: 'x' } },
     { name: EVENT_UPDATE, args: { rcaGuid, eventGuid, shortLabel: 'x', title: 'x', rowLabel: 'x' } },
     { name: EVENT_REMOVE, args: { rcaGuid, eventGuid } },
@@ -391,6 +452,7 @@ describe('Industry coding Phase 4 MCP tools', () => {
     { name: LESSON_ARCHIVE, args: { lessonGuid } },
     { name: SCADA_IMPORTS, args: {} },
     { name: SCADA_ALARMS, args: { importGuid } },
+    { name: SCADA_SYSTEMS, args: {} },
     { name: SCADA_ACK, args: { alarmGuids: [alarmGuid] } },
     { name: SCADA_TAGS, args: {} },
     { name: PROFILE_LIST, args: {} },
