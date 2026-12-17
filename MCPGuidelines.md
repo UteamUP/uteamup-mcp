@@ -1,5 +1,9 @@
 # UteamUP MCP Server — Development & Release Guidelines
 
+Read ../AGENTS.md first. Finish code and test updates, then ask for explicit local test
+approval before any test command. GitHub Actions is off. Never enable, dispatch or rerun
+workflows. Release automation below is reference only while paused.
+
 ## Overview
 
 The UteamUP MCP server (`@uteamup/mcp-server`) is a Node.js **OAuth 2.0 + PKCE authentication proxy** that bridges Claude Desktop / Claude Code (and any MCP-compatible client) to the UteamUP backend `/mcp` endpoint via JSON-RPC 2.0 over stdio.
@@ -56,10 +60,7 @@ No build step — `index.js` is published to npm as-is.
 
 ### Pre-commit Checklist
 
-```bash
-UTEAMUP_FINAL_GOAL_GATE=1 npm test # Final whole-goal Jest gate
-npm run lint      # No ESLint errors
-```
+Lint and update coverage. Follow AGENTS.md for the queue and final test decision.
 
 ---
 
@@ -413,7 +414,7 @@ Do NOT regress these without a corresponding spec update and migration note in t
 ## Security
 
 - **Never log tokens in plaintext** — the logger redacts known sensitive key names; prefer structured logging (`logger.info({...})`) over string concatenation so redaction can kick in.
-- **Only accept `https://` base URLs in production.** Local development (`https://localhost:5002`) allows self-signed certs via the dev-mode check in `lib/config.js`.
+- **Use only the production MCP endpoint** specified in Configuration, including during development.
 - **Retries must fail fast on 4xx** — retrying a 400 is a bug that can amplify abuse; retrying a 401 risks lockout. Only network errors, 429, and 5xx are retryable.
 - **Token cache is process-local** — it is never persisted to disk. Restarting the MCP server forces a re-auth.
 - **Changes to `lib/retry.js` or the HTTPS options in `index.js` are security-sensitive** — require `uteamup-security-review` (see CLAUDE.md) plus code-reviewer sign-off.
