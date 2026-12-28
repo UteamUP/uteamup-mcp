@@ -23,6 +23,12 @@ describe('enabled UPMate capability contracts', () => {
     { name: 'UteamupITManagementAlertAcknowledge', args: { alertGuid: GUID_A, reasonCode: 'expected' } },
     { name: 'UteamupITManagementAlertResolve', args: { alertGuid: GUID_A, reasonCode: 'fixed' } },
     { name: 'UteamupITManagementRulesList', args: {} },
+    { name: 'UteamupITManagementRuleGet', args: { ruleGuid: GUID_A } },
+    { name: 'UteamupITManagementRuleDataStatus', args: { connectionGuid: GUID_B } },
+    { name: 'UteamupITManagementRuleCreate', args: { rule: { name: 'Heartbeat missing' } } },
+    { name: 'UteamupITManagementRuleUpdate', args: { ruleGuid: GUID_A, rule: { name: 'Heartbeat missing' } } },
+    { name: 'UteamupITManagementRuleSimulate', args: { rule: { name: 'Heartbeat missing' }, sampleAlertGuids: [GUID_B] } },
+    { name: 'UteamupITManagementRuleSetActive', args: { ruleGuid: GUID_A, isActive: false } },
     { name: 'UteamupITManagementConnectionsList', args: {} },
     { name: 'UteamupITManagementResourcesList', args: { unmappedOnly: true, page: 1, pageSize: 25 } },
     { name: 'UteamupITManagementServiceMapSummary', args: { windowHours: 24 } },
@@ -184,7 +190,7 @@ describe('enabled UPMate capability contracts', () => {
   afterEach(() => nock.cleanAll());
 
   test('matrix contains every currently enabled capability exactly once', () => {
-    expect(capabilities).toHaveLength(61);
+    expect(capabilities).toHaveLength(67);
     expect(new Set(capabilities.map(capability => capability.name)).size).toBe(capabilities.length);
   });
 
