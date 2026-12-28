@@ -16,6 +16,7 @@
 const https = require('https');
 const crypto = require('crypto');
 const { loadConfig, printConfigSummary } = require('./lib/config');
+const { createAutoBugReporter } = require('./lib/auto-bug');
 const { trace, debug, info, error } = require('./lib/logger');
 const { startTimer, recordOAuthAttempt, recordRequest, recordCacheHit, recordCacheMiss, printMetrics } = require('./lib/metrics');
 const { retryWithBackoff } = require('./lib/retry');
@@ -117,6 +118,43 @@ if (args.includes('--validate-config')) {
   console.error('✅ Configuration is valid!');
   printConfigSummary(config);
   process.exit(0);
+}
+
+const autoBugReporter = createAutoBugReporter({
+  sharedOrigin: config.baseUrl,
+  appVersion: VERSION,
+  logger: { debug },
+  insecureTLS: config.insecureTLS
+});
+
+const NETWORK_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EAI_AGAIN',
+  'EPIPE',
+  'ECONNABORTED',
+  'ERR_SOCKET_CLOSED',
+  'UND_ERR_CONNECT_TIMEOUT'
+]);
+
+function isUnexpectedDirectoryError(err) {
+  if (!err) return false;
+  const status = err.statusCode;
+  if (status === 401 || status === 403 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504) {
+    return false;
+  }
+  if (typeof err.code === 'string' && NETWORK_ERROR_CODES.has(err.code)) {
+    return false;
+  }
+  const msg = typeof err.message === 'string' ? err.message.toLowerCase() : '';
+  if (msg.includes('timed out') || msg.includes('did not answer within') || msg.includes('was interrupted')) {
+    return false;
+  }
+  return true;
 }
 
 // Token cache is per origin: an RFC 8707 token is bound to the exact resource it
@@ -553,6 +591,9 @@ function postToBackend(request, requestId, data, token, origin, { forwardNotific
             });
 
             if (res.statusCode >= 400) {
+              if (res.statusCode === 500 || res.statusCode === 502 || res.statusCode === 504) {
+                void autoBugReporter.reportHttpError('POST', config.mcpPath, res.statusCode, responseData);
+              }
               reject(createBackendHttpError(res.statusCode, responseData));
               return;
             }
@@ -564,6 +605,13 @@ function postToBackend(request, requestId, data, token, origin, { forwardNotific
                 resolve(null);
               } else {
                 debug('Empty response received for a request', { requestId });
+                void autoBugReporter.reportError({
+                  title: `[auto] MCP proxy empty backend response for ${request.method || 'request'}`,
+                  description: `Backend returned HTTP ${res.statusCode} with an empty body for JSON-RPC method ${request.method || 'unknown'}.`,
+                  exceptionType: 'McpEmptyResponse',
+                  routePath: config.mcpPath,
+                  severity: 'High'
+                });
                 resolve({
                   jsonrpc: '2.0',
                   error: { code: -32603, message: 'Backend returned an empty response' },
@@ -611,6 +659,13 @@ function postToBackend(request, requestId, data, token, origin, { forwardNotific
               resolve(parsed);
             } catch {
               debug('Parse error (not SSE, not JSON)', { requestId });
+              void autoBugReporter.reportError({
+                title: `[auto] MCP proxy invalid backend response for ${request.method || 'request'}`,
+                description: `Backend returned an unparseable response for ${request.method || 'unknown'}: ${responseData.slice(0, 500)}`,
+                exceptionType: 'McpParseError',
+                routePath: config.mcpPath,
+                severity: 'High'
+              });
               resolve({
                 jsonrpc: '2.0',
                 error: { code: -32700, message: 'Backend returned an invalid response' },
@@ -771,6 +826,15 @@ async function forwardWithRouting(request, requestId, data) {
   try {
     route = await resolveRoute();
   } catch (err) {
+    if (isUnexpectedDirectoryError(err)) {
+      void autoBugReporter.reportError({
+        title: '[auto] MCP proxy tenant directory lookup failed',
+        description: `Unexpected failure resolving tenant API directory: ${err?.message || String(err)}`,
+        exceptionType: err?.name || 'DirectoryLookupError',
+        routePath: `${config.mcpPath}/tenant-api-directory`,
+        severity: 'High'
+      });
+    }
     throw new ProxyTransportError(
       `The tenant API directory could not be read from ${config.baseUrl}; retry shortly. `
       + `(${toPublicErrorMessage(err)})`);
@@ -1089,12 +1153,32 @@ process.on('SIGTERM', () => {
   process.exit(0);
 });
 
+let crashing = false;
+
 process.on('uncaughtException', (err) => {
   error('Uncaught exception', {
     errorType: err?.name,
     errorCode: err?.code
   });
-  process.exit(1);
+  if (crashing) {
+    process.exit(1);
+  }
+  crashing = true;
+  autoBugReporter.reportCrash('UncaughtException', err).finally(() => {
+    process.exit(1);
+  });
+});
+
+process.on('unhandledRejection', (reason) => {
+  const err = reason instanceof Error ? reason : new Error(String(reason));
+  error('Unhandled promise rejection', err);
+  if (crashing) {
+    process.exit(1);
+  }
+  crashing = true;
+  autoBugReporter.reportCrash('UnhandledRejection', reason).finally(() => {
+    process.exit(1);
+  });
 });
 
 main().catch((err) => {
@@ -1102,5 +1186,7 @@ main().catch((err) => {
     errorType: err?.name,
     errorCode: err?.code
   });
-  process.exit(1);
+  autoBugReporter.reportCrash('FatalError', err).finally(() => {
+    process.exit(1);
+  });
 });
