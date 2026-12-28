@@ -15,6 +15,7 @@ describe('IT Management MCP tools', () => {
   const ALERT_GUID = '11111111-1111-4111-8111-111111111111';
   const ASSET_GUID = '22222222-2222-4222-8222-222222222222';
   const SUBSCRIPTION_GUID = '33333333-3333-4333-8333-333333333333';
+  const RULE_GUID = '99999999-9999-4999-8999-999999999999';
   const call = (name, args, reply) => callTool(BASE_URL, ACCESS_TOKEN, name, args, reply);
   const parse = (response) => JSON.parse(response.body.result.content[0].text);
 
@@ -116,6 +117,81 @@ describe('IT Management MCP tools', () => {
     const flows = await call('UteamupITManagementFlowsSummary', { sourceAssetGuid: ASSET_GUID, window: '7d' },
       successReply({ items: [], totalItems: 0, page: 1, pageSize: 50, totalPages: 0, hasPrevious: false, hasNext: false }));
     expect(parse(flows).items).toEqual([]);
+  });
+
+  test('one rule comes back GUID-keyed with whether its data arrives', async () => {
+    const response = await call('UteamupITManagementRuleGet', { ruleGuid: RULE_GUID }, successReply({
+      ruleGuid: RULE_GUID,
+      name: 'Heartbeat missing',
+      sources: ['heartbeat'],
+      isSimulationOnly: true,
+      isActive: true,
+      dataState: 'missing',
+      dataReason: 'noMachinesReporting',
+      dataSource: 'heartbeat',
+      firedLast7d: 0,
+      wouldHaveFiredLast7d: 4,
+    }));
+    const rule = parse(response);
+    expect(rule.ruleGuid).toMatch(GUID);
+    expect(rule.dataState).toBe('missing');
+    expect(rule.wouldHaveFiredLast7d).toBe(4);
+    for (const forbidden of ['id', 'tenantId', 'tenantGuid']) {
+      expect(rule).not.toHaveProperty(forbidden);
+    }
+  });
+
+  test('rule data status keeps both lists, so a rule that can never fire is not offered', async () => {
+    const args = { connectionGuid: ALERT_GUID };
+    const response = await callTool(BASE_URL, ACCESS_TOKEN, 'UteamupITManagementRuleDataStatus', args, successReply({
+      conditions: [{ condition: 'diskSpaceLow', source: 'insightsMetrics', dataState: 'missing', dataReason: 'sourceNotInWorkspace', defaultThreshold: 10, higherIsWorse: false }],
+      eventSources: [{ source: 'securityAlert', dataState: 'ready', dataReason: 'none' }],
+    }), args);
+    const status = parse(response);
+    expect(status.conditions[0].dataReason).toBe('sourceNotInWorkspace');
+    expect(status.eventSources[0].dataState).toBe('ready');
+  });
+
+  test('rule create, update and set active send the rule and the confirmation verbatim', async () => {
+    const rule = {
+      name: 'Heartbeat missing',
+      kind: 'stateCondition',
+      condition: 'heartbeatMissing',
+      thresholdValue: 15,
+      isSimulationOnly: false,
+      isActive: true,
+      workorderTemplateGuid: ASSET_GUID,
+    };
+    const saved = successReply({ ruleGuid: RULE_GUID, ...rule });
+    for (const [name, args] of [
+      ['UteamupITManagementRuleCreate', { rule, confirmed: true }],
+      ['UteamupITManagementRuleUpdate', { ruleGuid: RULE_GUID, rule, confirmed: true }],
+      ['UteamupITManagementRuleSetActive', { ruleGuid: RULE_GUID, isActive: true, confirmed: true }],
+    ]) {
+      const response = await callTool(BASE_URL, ACCESS_TOKEN, name, args, saved, args);
+      expect(parse(response).ruleGuid).toBe(RULE_GUID);
+    }
+  });
+
+  test('a rule that can act is refused without the confirmation', async () => {
+    const response = await call('UteamupITManagementRuleSetActive', { ruleGuid: RULE_GUID, isActive: true },
+      errorReply(-32602, 'invalid_argument: Explicit confirmation is required.'));
+    expect(response.body.error.message).toContain('confirmation is required');
+  });
+
+  test('rule simulate returns what would have happened and why not, without saving', async () => {
+    const args = { rule: { name: 'Heartbeat missing', isSimulationOnly: false }, sampleAlertGuids: [ALERT_GUID] };
+    const response = await callTool(BASE_URL, ACCESS_TOKEN, 'UteamupITManagementRuleSimulate', args, successReply({
+      sampled: 1,
+      matched: 1,
+      wouldFire: 0,
+      suppressed: 1,
+      samples: [{ alertGuid: ALERT_GUID, title: 'srv-dc-01 stopped reporting', severity: 'error', source: 'heartbeat', matched: true, wouldFire: false, rejectionReason: 'cooldown', explanation: 'Cooldown is 15 minutes.' }],
+    }), args);
+    const result = parse(response);
+    expect(result.samples[0].alertGuid).toMatch(GUID);
+    expect(result.samples[0].rejectionReason).toBe('cooldown');
+    expect(result).not.toHaveProperty('ruleGuid');
   });
 
   test('activity log forwards its filters verbatim and returns masked rows without ids or IP addresses', async () => {
@@ -228,6 +304,12 @@ describe('IT Management MCP tools', () => {
     { name: 'UteamupITManagementAlertAcknowledge', args: { alertGuid: ALERT_GUID, reasonCode: 'expected' } },
     { name: 'UteamupITManagementAlertResolve', args: { alertGuid: ALERT_GUID, reasonCode: 'fixed' } },
     { name: 'UteamupITManagementRulesList', args: {} },
+    { name: 'UteamupITManagementRuleGet', args: { ruleGuid: RULE_GUID } },
+    { name: 'UteamupITManagementRuleDataStatus', args: {} },
+    { name: 'UteamupITManagementRuleCreate', args: { rule: { name: 'Heartbeat missing' } } },
+    { name: 'UteamupITManagementRuleUpdate', args: { ruleGuid: RULE_GUID, rule: { name: 'Heartbeat missing' } } },
+    { name: 'UteamupITManagementRuleSimulate', args: { rule: { name: 'Heartbeat missing' } } },
+    { name: 'UteamupITManagementRuleSetActive', args: { ruleGuid: RULE_GUID, isActive: false } },
     { name: 'UteamupITManagementConnectionsList', args: {} },
     { name: 'UteamupITManagementConnectionsQuota', args: {} },
     { name: 'UteamupITManagementResourcesList', args: { unmappedOnly: true } },

@@ -103,9 +103,8 @@ renewals due within 90 days, largest waste first.
 
 ## Not available through MCP
 
-- Connecting a new cloud account or Entra directory, changing budgets or alert rules, and
-  changing cloud resources: ask the user to use the web app (UteamUP never changes the
-  cloud itself).
+- Connecting a new cloud account or Entra directory, changing budgets and changing cloud
+  resources: ask the user to use the web app (UteamUP never changes the cloud itself).
 
 ## Examples
 
