@@ -12,18 +12,31 @@ const model = {
   description: 'Inspect the seal when recorded pressure is high.',
   workorderMaintenanceTypes: [10, 12],
   items: [
-    { externalGuid: sourceGuid, content: 'Pressure', order: 1, itemType: 'Measurement' },
+    { externalGuid: sourceGuid, content: 'Pressure', estimatedMinutes: 15, order: 1, itemType: 'Measurement' },
     {
-      externalGuid: branchGuid, content: 'Inspect seal', order: 2, itemType: 'Checkbox',
+      externalGuid: branchGuid, content: 'Inspect seal', estimatedMinutes: null, order: 2, itemType: 'Checkbox',
       condition: { dependsOnItemGuid: sourceGuid, operator: 'GreaterThan', value: '10', branch: 'Then' },
     },
   ],
 };
+const tasklist = { name: 'Isolation', description: 'Safe isolation' };
 const tools = [
   { name: 'UteamupChecklistCreate', args: { model } },
   { name: 'UteamupChecklistUpdate', args: { externalGuid, model } },
-  { name: 'UteamupTasklistCreate', args: { model: { name: 'Isolation', description: 'Safe isolation', workorderMaintenanceTypes: [41], tasks: [] } } },
-  { name: 'UteamupTasklistUpdate', args: { externalGuid, model: { name: 'Isolation', description: 'Safe isolation', workorderMaintenanceTypes: [] } } },
+  {
+    name: 'UteamupTasklistCreate',
+    args: { model: {
+      ...tasklist, workorderMaintenanceTypes: [41],
+      tasks: [{ name: 'Inspect', estimatedMinutes: 20 }],
+    } },
+  },
+  {
+    name: 'UteamupTasklistUpdate',
+    args: { externalGuid, model: {
+      ...tasklist, workorderMaintenanceTypes: [],
+      tasks: [{ externalGuid: sourceGuid, name: 'Inspect', estimatedMinutes: null }],
+    } },
+  },
 ];
 
 // Run the actual stdio proxy in an isolated child. Only the HTTP backend is

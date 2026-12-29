@@ -1,6 +1,8 @@
 'use strict';
 
 const nock = require('nock');
+const https = require('https');
+const { EventEmitter } = require('node:events');
 const { spawnSync } = require('child_process');
 const { createAutoBugReporter } = require('../lib/auto-bug');
 
@@ -271,6 +273,35 @@ describe('auto-bug reporter', () => {
     });
     expect(await dedicated.reportHttpError('POST', '/mcp', 500)).toBe(false);
     for (const probe of probes) expect(probe.isDone()).toBe(false);
+  });
+
+  test('handles repeated transport errors without retaining listeners on a reused socket', async () => {
+    const socket = new EventEmitter();
+    const request = jest.spyOn(https, 'request');
+    const reporter = createAutoBugReporter({ enabled: true });
+    try {
+      for (const status of [500, 502]) {
+        const req = new EventEmitter();
+        const res = new EventEmitter();
+        req.end = jest.fn();
+        request.mockReturnValueOnce(req);
+        const result = reporter.reportHttpError('POST', '/mcp', status);
+        expect(req.end).toHaveBeenCalledTimes(1);
+        req.emit('socket', socket);
+        const onResponse = request.mock.calls.at(-1)[2];
+        onResponse(res);
+
+        for (const stream of [socket, req, res]) {
+          stream.emit('error', new Error('connection reset'));
+          stream.emit('error', new Error('late error'));
+        }
+        await expect(result).resolves.toBe(false);
+        req.emit('close');
+        expect(socket.listenerCount('error')).toBe(0);
+      }
+    } finally {
+      request.mockRestore();
+    }
   });
 
   test('never rejects when reporting endpoint fails or errors out', async () => {

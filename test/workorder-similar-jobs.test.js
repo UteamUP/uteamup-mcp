@@ -31,19 +31,24 @@ describe('workorder similar jobs MCP tool', () => {
     ],
   };
 
-  const tools = [{ name: 'UteamupWorkorderSimilarJobs', args: { workorderGuid, take: 5 } }];
+  const tools = [
+    { name: 'UteamupWorkorderSimilarJobs', args: { workorderGuid, take: 5 } },
+    { name: 'uteamup_workorder_time_get', args: { workorderGuid } },
+  ];
 
   beforeEach(() => nock.cleanAll());
   afterEach(() => nock.cleanAll());
 
-  async function call(toolName, args, data) {
-    const response = await callMcpTool(BASE_URL, ACCESS_TOKEN, toolName, args, successReply(data));
+  const call = (name, args, reply) => callMcpTool(BASE_URL, ACCESS_TOKEN, name, args, reply, args);
+
+  async function readResult(tool, data) {
+    const response = await call(tool.name, tool.args, successReply(data));
     expect(response.status).toBe(200);
     return JSON.parse(response.body.result.content[0].text);
   }
 
   it('returns ranked similar jobs with what fixed them and parts used', async () => {
-    const result = await call(tools[0].name, tools[0].args, similar);
+    const result = await readResult(tools[0], similar);
 
     expect(result).toEqual(similar);
     expect(result.items[0].score).toBeGreaterThanOrEqual(0);
@@ -54,7 +59,15 @@ describe('workorder similar jobs MCP tool', () => {
   it('preserves an empty history', async () => {
     const empty = { workorderGuid, items: [] };
 
-    expect(await call(tools[0].name, tools[0].args, empty)).toEqual(empty);
+    expect(await readResult(tools[0], empty)).toEqual(empty);
+  });
+
+  it('preserves suppressed work time and sends only the job GUID', async () => {
+    const data = { history: { hiddenReason: 'one_person' } };
+    expect(tools[1].args).toEqual({ workorderGuid });
+    const result = await readResult(tools[1], data);
+    expect(result).toEqual(data);
+    expect(result.history.averageMinutes).toBeUndefined();
   });
 
   it('forwards GUID-only arguments', () => {
