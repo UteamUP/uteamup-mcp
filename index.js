@@ -174,6 +174,16 @@ function createHttpError(message, statusCode) {
   return transportError;
 }
 
+// Authorization can fail before the proxy has sent any directory request.
+// Only expose fixed diagnostics and the HTTP status, never the body or Location.
+class OAuthAuthorizationError extends ProxyTransportError {
+  constructor(message, statusCode) {
+    super(`OAuth authorization ${message} (HTTP ${statusCode})`);
+    this.name = 'OAuthAuthorizationError';
+    this.statusCode = statusCode;
+  }
+}
+
 /**
  * Generates a PKCE (Proof Key for Code Exchange) code verifier and challenge pair.
  * @returns {{verifier: string, challenge: string}} PKCE pair with S256 challenge
@@ -310,42 +320,57 @@ async function requestNewAccessToken(origin) {
             rejectUnauthorized: !(config.insecureTLS && origin === config.baseUrl),
             timeout: config.requestTimeout
           }, (res) => {
-            const location = res.headers.location || '';
+            const { statusCode, headers: { location } } = res;
             res.resume();
-            debug('Authorization redirect received', {
-              statusCode: res.statusCode,
+            debug('Authorization response received', {
+              statusCode,
               hasLocation: Boolean(location)
             });
 
+            // Preserve 429/5xx for retryWithBackoff. An error response is never
+            // a grant, even if it also carries a callback-shaped Location.
+            if (![301, 302, 303, 307, 308].includes(statusCode)) {
+              const reason = [400, 401, 403].includes(statusCode)
+                ? 'was rejected. Check that the API key is active and has MCP access'
+                : 'failed to return a redirect';
+              reject(new OAuthAuthorizationError(reason, statusCode));
+              return;
+            }
+            if (!location?.trim()) {
+              reject(new OAuthAuthorizationError('redirect omitted Location', statusCode));
+              return;
+            }
+
             let redirectUrl;
             try {
-              redirectUrl = new URL(location, OAUTH_REDIRECT_URI);
+              redirectUrl = new URL(location);
             } catch {
-              reject(new ProxyTransportError('OAuth authorization returned an invalid redirect'));
+              reject(new OAuthAuthorizationError('returned an invalid redirect', statusCode));
               return;
             }
 
             const expectedRedirect = new URL(OAUTH_REDIRECT_URI);
             if (
               redirectUrl.origin !== expectedRedirect.origin ||
-              redirectUrl.pathname !== expectedRedirect.pathname
+              redirectUrl.pathname !== expectedRedirect.pathname ||
+              redirectUrl.username || redirectUrl.password || redirectUrl.hash
             ) {
-              reject(new ProxyTransportError('OAuth authorization returned an unexpected redirect'));
+              reject(new OAuthAuthorizationError('returned an unexpected redirect', statusCode));
               return;
             }
 
             // Check for OAuth error in redirect
             if (redirectUrl.searchParams.has('error')) {
-              reject(new ProxyTransportError('OAuth authorization was denied'));
+              reject(new OAuthAuthorizationError('was denied', statusCode));
               return;
             }
 
-            const authorizationCode = redirectUrl.searchParams.get('code');
-            if (authorizationCode) {
+            const codes = redirectUrl.searchParams.getAll('code');
+            if (codes.length === 1 && codes[0].trim()) {
               debug('Authorization code received');
-              resolve(authorizationCode);
+              resolve(codes[0]);
             } else {
-              reject(new ProxyTransportError('OAuth authorization did not return a code'));
+              reject(new OAuthAuthorizationError('redirect must contain one non-empty code', statusCode));
             }
           });
           authRequest.once('error', reject);
@@ -771,6 +796,7 @@ async function forwardWithRouting(request, requestId, data) {
   try {
     route = await resolveRoute();
   } catch (err) {
+    if (err instanceof OAuthAuthorizationError) throw err;
     throw new ProxyTransportError(
       `The tenant API directory could not be read from ${config.baseUrl}; retry shortly. `
       + `(${toPublicErrorMessage(err)})`);
