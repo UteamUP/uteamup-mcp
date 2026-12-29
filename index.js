@@ -16,6 +16,7 @@
 const https = require('https');
 const crypto = require('crypto');
 const { loadConfig, printConfigSummary } = require('./lib/config');
+const { createAutoBugReporter } = require('./lib/auto-bug');
 const { trace, debug, info, error } = require('./lib/logger');
 const { startTimer, recordOAuthAttempt, recordRequest, recordCacheHit, recordCacheMiss, printMetrics } = require('./lib/metrics');
 const { retryWithBackoff } = require('./lib/retry');
@@ -117,6 +118,42 @@ if (args.includes('--validate-config')) {
   console.error('✅ Configuration is valid!');
   printConfigSummary(config);
   process.exit(0);
+}
+
+const autoBugReporter = createAutoBugReporter({
+  sharedOrigin: config.baseUrl,
+  appVersion: VERSION,
+  logger: { debug }
+});
+
+const NETWORK_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EAI_AGAIN',
+  'EPIPE',
+  'ECONNABORTED',
+  'ERR_SOCKET_CLOSED',
+  'UND_ERR_CONNECT_TIMEOUT'
+]);
+
+function isUnexpectedDirectoryError(err) {
+  if (!err) return false;
+  const status = err.statusCode;
+  if ((status >= 400 && status < 500) || [500, 502, 503, 504].includes(status)) {
+    return false;
+  }
+  if (typeof err.code === 'string' && NETWORK_ERROR_CODES.has(err.code)) {
+    return false;
+  }
+  const msg = typeof err.message === 'string' ? err.message.toLowerCase() : '';
+  if (msg.startsWith('oauth authorization') || msg.includes('timed out') || msg.includes('did not answer within') || msg.includes('was interrupted')) {
+    return false;
+  }
+  return true;
 }
 
 // Token cache is per origin: an RFC 8707 token is bound to the exact resource it
@@ -553,6 +590,8 @@ function postToBackend(request, requestId, data, token, origin, { forwardNotific
             });
 
             if (res.statusCode >= 400) {
+              // Dedicated tenant responses must never be copied into shared diagnostics.
+              void autoBugReporter.reportHttpError('POST', config.mcpPath, res.statusCode);
               reject(createBackendHttpError(res.statusCode, responseData));
               return;
             }
@@ -564,6 +603,13 @@ function postToBackend(request, requestId, data, token, origin, { forwardNotific
                 resolve(null);
               } else {
                 debug('Empty response received for a request', { requestId });
+                void autoBugReporter.reportError({
+                  title: '[auto] MCP proxy empty backend response',
+                  description: `Backend returned HTTP ${res.statusCode} with an empty body for a JSON-RPC request.`,
+                  exceptionType: 'McpEmptyResponse',
+                  routePath: config.mcpPath,
+                  severity: 'High'
+                });
                 resolve({
                   jsonrpc: '2.0',
                   error: { code: -32603, message: 'Backend returned an empty response' },
@@ -611,6 +657,13 @@ function postToBackend(request, requestId, data, token, origin, { forwardNotific
               resolve(parsed);
             } catch {
               debug('Parse error (not SSE, not JSON)', { requestId });
+              void autoBugReporter.reportError({
+                title: '[auto] MCP proxy invalid backend response',
+                description: `Backend returned HTTP ${res.statusCode} without a valid JSON-RPC response.`,
+                exceptionType: 'McpParseError',
+                routePath: config.mcpPath,
+                severity: 'High'
+              });
               resolve({
                 jsonrpc: '2.0',
                 error: { code: -32700, message: 'Backend returned an invalid response' },
@@ -702,7 +755,18 @@ async function refreshDirectory() {
         });
       }
       return route;
-    })().finally(() => {
+    })().catch(err => {
+      if (isUnexpectedDirectoryError(err)) {
+        void autoBugReporter.reportError({
+          title: '[auto] MCP proxy tenant directory lookup failed',
+          description: 'Unexpected failure resolving the tenant API directory.',
+          exceptionType: 'DirectoryLookupError',
+          routePath: `${config.mcpPath}/tenant-api-directory`,
+          severity: 'High'
+        });
+      }
+      throw err;
+    }).finally(() => {
       pendingDirectoryRefresh = null;
     });
   }
@@ -1067,7 +1131,7 @@ async function main() {
     Promise.race([allDrained, grace]).then(() => {
       clearTimeout(graceTimer);
       printMetrics();
-      process.exit(0);
+      if (!crashing) process.exit(0);
     });
   };
   inputStream.on('end', exitAfterInFlight);
@@ -1089,18 +1153,17 @@ process.on('SIGTERM', () => {
   process.exit(0);
 });
 
-process.on('uncaughtException', (err) => {
-  error('Uncaught exception', {
-    errorType: err?.name,
-    errorCode: err?.code
-  });
-  process.exit(1);
-});
+let crashing = false;
 
-main().catch((err) => {
-  error('Fatal error', {
-    errorType: err?.name,
-    errorCode: err?.code
-  });
-  process.exit(1);
-});
+function exitAfterCrash(kind, err) {
+  if (crashing) process.exit(1);
+  crashing = true;
+  process.exitCode = 1;
+  process.stdin.pause();
+  error('Fatal MCP proxy error', { kind });
+  void autoBugReporter.reportCrash(kind, err).finally(() => process.exit(1));
+}
+
+process.on('uncaughtException', err => exitAfterCrash('UncaughtException', err));
+process.on('unhandledRejection', reason => exitAfterCrash('UnhandledRejection', reason));
+main().catch(err => exitAfterCrash('FatalError', err));
