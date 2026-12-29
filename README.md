@@ -273,6 +273,7 @@ That's it! 🎉
 | `UTEAMUP_API_BASE_URL` | API endpoint URL | `https://api.uteamup.com` |
 | `UTEAMUP_LOG_LEVEL` | Log level: TRACE, DEBUG, INFO, WARN, ERROR | `INFO` |
 | `UTEAMUP_LOG_FORMAT` | Log format: text, json | `text` |
+| `UTEAMUP_AUTO_BUG_ENABLED` | Set to `false` to disable automatic proxy error and crash reports | `true` |
 | `UTEAMUP_DEBUG` | Legacy debug mode (`1` or `true`) | `false` |
 | `UTEAMUP_REQUEST_TIMEOUT` | Request timeout in milliseconds | `30000` |
 | `UTEAMUP_MAX_RETRIES` | Max retry attempts for network errors | `3` |
@@ -280,6 +281,19 @@ That's it! 🎉
 | `UTEAMUP_MAX_RESPONSE_BYTES` | Maximum bytes buffered from one backend response | `10485760` |
 | `UTEAMUP_TOKEN_CACHE_DIR` | Persistent token cache directory | - |
 | `UTEAMUP_TOKEN_REFRESH_MARGIN` | Token refresh margin in seconds | `300` |
+
+### Automatic error reports
+
+When the shared API is `https://api.uteamup.com`, the proxy reports crashes,
+HTTP 500/502/504 responses, empty or unreadable replies, and unexpected tenant
+directory failures to Bugs & Features. Reports include the package version,
+route, error category, severity and a diagnostic summary. The proxy omits
+request and response bodies, exception messages, stack traces and MCP credentials.
+It uses a separate anonymous capture token.
+
+Each proxy process limits reporting to one attempt per error category and route
+per minute, with a maximum of 20 per hour. Reporting runs independently of the
+JSON-RPC response. A crash waits at most 1.5 seconds for reporting before exit.
 
 ### API Base URL
 

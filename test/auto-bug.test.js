@@ -1,19 +1,21 @@
 'use strict';
 
 const nock = require('nock');
+const { spawnSync } = require('child_process');
 const { createAutoBugReporter } = require('../lib/auto-bug');
 
-const SHARED_ORIGIN = 'https://api.test.com';
+const SHARED_ORIGIN = 'https://api.uteamup.com';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 describe('auto-bug reporter', () => {
   const savedEnv = {};
 
+  beforeAll(() => nock.disableNetConnect());
+  afterAll(() => nock.enableNetConnect());
+
   beforeEach(() => {
     savedEnv.UTEAMUP_AUTO_BUG_ENABLED = process.env.UTEAMUP_AUTO_BUG_ENABLED;
-    savedEnv.UTEAMUP_AUTO_BUG_ALLOW_LOCALHOST = process.env.UTEAMUP_AUTO_BUG_ALLOW_LOCALHOST;
     delete process.env.UTEAMUP_AUTO_BUG_ENABLED;
-    delete process.env.UTEAMUP_AUTO_BUG_ALLOW_LOCALHOST;
     nock.cleanAll();
   });
 
@@ -22,11 +24,6 @@ describe('auto-bug reporter', () => {
       delete process.env.UTEAMUP_AUTO_BUG_ENABLED;
     } else {
       process.env.UTEAMUP_AUTO_BUG_ENABLED = savedEnv.UTEAMUP_AUTO_BUG_ENABLED;
-    }
-    if (savedEnv.UTEAMUP_AUTO_BUG_ALLOW_LOCALHOST === undefined) {
-      delete process.env.UTEAMUP_AUTO_BUG_ALLOW_LOCALHOST;
-    } else {
-      process.env.UTEAMUP_AUTO_BUG_ALLOW_LOCALHOST = savedEnv.UTEAMUP_AUTO_BUG_ALLOW_LOCALHOST;
     }
     nock.cleanAll();
   });
@@ -59,7 +56,7 @@ describe('auto-bug reporter', () => {
       enabled: true
     });
 
-    const sent = await reporter.reportHttpError('POST', '/mcp', 500, 'Internal server failure');
+    const sent = await reporter.reportHttpError('POST', '/mcp', 500, 'private-tenant-response');
 
     expect(sent).toBe(true);
     expect(anonScope.isDone()).toBe(true);
@@ -78,12 +75,13 @@ describe('auto-bug reporter', () => {
       severity: 'High',
       source: 'McpAuto',
       platform: 'Mcp',
-      environment: 'Unknown',
+      environment: 'Production',
       appVersion: '2.11.5',
       exceptionType: 'HTTP500',
       routePath: '/mcp'
     });
     expect(postBody.title).toMatch(/^\[auto\] MCP proxy /);
+    expect(JSON.stringify(postBody)).not.toContain('private-tenant-response');
   });
 
   test('redacts tokens, secrets, capability URLs, and JWTs from title and description', async () => {
@@ -247,7 +245,10 @@ describe('auto-bug reporter', () => {
     expect(nock.pendingMocks()).toEqual([]);
   });
 
-  test('disabled under JEST_WORKER_ID by default, by env flag, and on localhost unless opted in', async () => {
+  test('skips capture under Jest, when disabled, and for non-shared origins', async () => {
+    const other = 'https://dedicated.example.invalid';
+    const probes = [SHARED_ORIGIN, other].map(origin =>
+      nock(origin).get('/api/bugsandfeatures/anon-token').reply(200, { token: 'unused' }));
     const defaultInJest = createAutoBugReporter({
       sharedOrigin: SHARED_ORIGIN,
       appVersion: '2.11.5'
@@ -263,17 +264,19 @@ describe('auto-bug reporter', () => {
     expect(await envDisabled.reportHttpError('POST', '/mcp', 500, 'disabled')).toBe(false);
     delete process.env.UTEAMUP_AUTO_BUG_ENABLED;
 
-    const localhostBlocked = createAutoBugReporter({
-      sharedOrigin: 'https://localhost:5002',
+    const dedicated = createAutoBugReporter({
+      sharedOrigin: other,
       appVersion: '2.11.5',
       enabled: true
     });
-    expect(await localhostBlocked.reportHttpError('POST', '/mcp', 500, 'localhost blocked')).toBe(false);
+    expect(await dedicated.reportHttpError('POST', '/mcp', 500)).toBe(false);
+    for (const probe of probes) expect(probe.isDone()).toBe(false);
   });
 
   test('never rejects when reporting endpoint fails or errors out', async () => {
     nock(SHARED_ORIGIN)
       .get('/api/bugsandfeatures/anon-token')
+      .twice()
       .replyWithError('ECONNREFUSED');
 
     const reporter = createAutoBugReporter({
@@ -284,6 +287,31 @@ describe('auto-bug reporter', () => {
 
     await expect(reporter.reportHttpError('POST', '/mcp', 504, 'gateway timeout')).resolves.toBe(false);
     await expect(reporter.reportCrash('UncaughtException', new Error('fatal boom'))).resolves.toBe(false);
+    expect(nock.isDone()).toBe(true);
+  });
+
+  test.each(['uncaughtException', 'unhandledRejection'])('%s exits with status 1 without leaking the error', event => {
+    const result = spawnSync(process.execPath, ['-e', `
+      require('nock').disableNetConnect();
+      require('./index.js');
+      process.emit('${event}', new Error('private-tenant-marker'));
+    `], {
+      cwd: require('path').resolve(__dirname, '..'),
+      env: {
+        ...process.env,
+        UTEAMUP_API_BASE_URL: SHARED_ORIGIN,
+        UTEAMUP_API_KEY: 'a'.repeat(32),
+        UTEAMUP_SECRET: 'b'.repeat(64),
+        UTEAMUP_AUTO_BUG_ENABLED: 'false',
+        UTEAMUP_LOG_FORMAT: 'json'
+      },
+      encoding: 'utf8',
+      timeout: 5000
+    });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('Fatal MCP proxy error');
+    expect(result.stderr).not.toContain('private-tenant-marker');
   });
 
   test('enforces max 20 reports per hour and sends Critical payload on reportCrash', async () => {
@@ -321,15 +349,20 @@ describe('auto-bug reporter', () => {
       expect(ok).toBe(true);
     }
 
-    const crashOk = await reporter.reportCrash('UnhandledRejection', new Error('boom Bearer secret-crash-tok'));
+    const crash = new TypeError('private-tenant-marker Bearer secret-crash-tok');
+    crash.stack = 'at /Users/private-user/file.js:12:5';
+    const crashOk = await reporter.reportCrash('UnhandledRejection', crash);
     expect(crashOk).toBe(true);
     expect(lastCrashBody).toMatchObject({
       severity: 'Critical',
+      exceptionType: 'TypeError',
       source: 'McpAuto',
       platform: 'Mcp',
       routePath: '/mcp/process'
     });
     expect(JSON.stringify(lastCrashBody)).not.toContain('secret-crash-tok');
+    expect(JSON.stringify(lastCrashBody)).not.toContain('private-tenant-marker');
+    expect(JSON.stringify(lastCrashBody)).not.toContain('private-user');
 
     // 21st report within the same hour is capped.
     const capped = await reporter.reportError({
