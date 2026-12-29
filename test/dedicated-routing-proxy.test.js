@@ -112,6 +112,7 @@ function runProxy({ backend, requests, closeAfter = requests.length, sequential 
         status,
         signal,
         responses,
+        stderr,
         pending: proof ? JSON.parse(proof[1]).pending : null
       });
     });
@@ -121,6 +122,63 @@ function runProxy({ backend, requests, closeAfter = requests.length, sequential 
 }
 
 describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
+  test.each([429, 503])('recovers from HTTP %i at authorization before reading the directory', async status => {
+    const result = await runProxy({
+      backend: [
+        `nock(BASE).get("/oauth/authorize").query(true).reply(${status}, "private-body");`,
+        'oauth(BASE, "shared-token");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
+        'oauth(DEDICATED, "ded-token");',
+        `nock(DEDICATED).matchHeader("authorization", "Bearer ded-token").post("/mcp").reply(200, ${JSON.stringify(success(1))});`
+      ].join('\n'),
+      requests: [toolCall(1)],
+      env: { UTEAMUP_MAX_RETRIES: '1' }
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.responses).toEqual([success(1)]);
+    expect(result.pending).toEqual([]);
+    expect(result.stderr).not.toContain('private-body');
+  }, TEST_TIMEOUT_MS);
+
+  const callback = 'http://localhost:3000/callback';
+  test.each([
+    [400, undefined, 'was rejected'],
+    [401, `${callback}?code=private-code`, 'was rejected'],
+    [403, undefined, 'was rejected'],
+    [200, `${callback}?code=private-code`, 'failed to return a redirect'],
+    [302, undefined, 'omitted Location'],
+    [302, '?code=private-code', 'invalid redirect'],
+    [302, `${callback}?code=private-code#fragment`, 'unexpected redirect'],
+    [302, callback, 'one non-empty code'],
+    [302, `${callback}?code=%20`, 'one non-empty code'],
+    [302, `${callback}?code=private-code&code=other`, 'one non-empty code'],
+    [302, `${callback}?error=access_denied&error_description=private-detail&code=private-code`, 'was denied'],
+    [302, 'https://unexpected.test.com/callback?code=private-code', 'unexpected redirect']
+  ])('fails closed without retrying HTTP %i authorization (case %#)', async (status, location, reason) => {
+    const result = await runProxy({
+      backend: [
+        `nock(BASE).get("/oauth/authorize").query(true).reply(${status}, "private-body", ${JSON.stringify({ location })});`,
+        // All three must remain unused, including the second authorize attempt.
+        'oauth(BASE, "unused-token");',
+        `directory(${JSON.stringify(disabledEntry)});`
+      ].join('\n'),
+      requests: [toolCall(1)],
+      env: { UTEAMUP_MAX_RETRIES: '1' }
+    });
+
+    expect(result.status).toBe(0);
+    expect(result.pending).toHaveLength(3);
+    expect(result.responses).toHaveLength(1);
+    const { error } = result.responses[0];
+    expect(error.code).toBe(-32603);
+    expect(error.message).toContain('OAuth authorization');
+    expect(error.message).toContain(reason);
+    expect(error.message).toContain(`HTTP ${status}`);
+    expect(error.message).not.toMatch(/directory|retry shortly/i);
+    expect(result.stderr + JSON.stringify(result.responses)).not.toMatch(/private-(body|code|detail)/);
+  }, TEST_TIMEOUT_MS);
+
   test('keeps data on the shared API when the tenant has no dedicated URL', async () => {
     const result = await runProxy({
       backend: [
