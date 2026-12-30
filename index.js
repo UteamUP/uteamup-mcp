@@ -19,7 +19,8 @@ const { loadConfig, printConfigSummary } = require('./lib/config');
 const { createAutoBugReporter } = require('./lib/auto-bug');
 const { trace, debug, info, error } = require('./lib/logger');
 const { startTimer, recordOAuthAttempt, recordRequest, recordCacheHit, recordCacheMiss, printMetrics } = require('./lib/metrics');
-const { retryWithBackoff } = require('./lib/retry');
+const { retryWithBackoff, isRetryableError } = require('./lib/retry');
+const { SubscriptionError } = require('./lib/subscription-error');
 const { buildMcpForwardHeaders } = require('./lib/mcp-http-headers');
 const { parseSseMessages, selectResponse, looksLikeSse } = require('./lib/sse');
 const {
@@ -551,6 +552,9 @@ function createBackendHttpError(statusCode, responseData) {
     return transportError;
   }
 
+  const denial = SubscriptionError.fromResponse(statusCode, body);
+  if (denial) return denial;
+
   const detail = [body?.detail, body?.title, body?.message]
     .find(value => typeof value === 'string' && value.trim().length > 0);
   if (detail) {
@@ -713,6 +717,7 @@ function postToBackend(request, requestId, data, token, origin, { forwardNotific
     },
     {
       maxRetries: getMcpRetryLimit(request.method, config.maxRetries),
+      shouldRetry: err => !(err instanceof SubscriptionError) && isRetryableError(err),
       operationName: `MCP request [${request.method}]`
     }
   );
@@ -860,7 +865,7 @@ async function forwardWithRouting(request, requestId, data) {
   try {
     route = await resolveRoute();
   } catch (err) {
-    if (err instanceof OAuthAuthorizationError) throw err;
+    if (err instanceof OAuthAuthorizationError || err instanceof SubscriptionError) throw err;
     throw new ProxyTransportError(
       `The tenant API directory could not be read from ${config.baseUrl}; retry shortly. `
       + `(${toPublicErrorMessage(err)})`);
@@ -879,6 +884,7 @@ async function forwardWithRouting(request, requestId, data) {
   try {
     return await postWithTokenRetry(request, requestId, data, route.origin);
   } catch (err) {
+    if (err instanceof SubscriptionError) throw err;
     // A deliberate 4xx business rejection (other than auth or rate-limit) means
     // the dedicated endpoint answered; forward its error verbatim with no fallback.
     const status = err?.statusCode;
@@ -888,7 +894,9 @@ async function forwardWithRouting(request, requestId, data) {
     let refreshed = null;
     try {
       refreshed = await refreshDirectory();
-    } catch {
+    } catch (refreshError) {
+      // A later denial cannot establish whether an earlier write succeeded.
+      if (refreshError instanceof SubscriptionError && isSafeReplay(request.method, err)) throw refreshError;
       // The directory itself is unreachable: stay fail-closed on the last
       // authoritative decision instead of guessing a shared fallback.
     }
@@ -1081,6 +1089,8 @@ async function main() {
         statusCode: err?.statusCode
       });
 
+      // Notifications have no JSON-RPC response, including on a denied connection.
+      if (request.id === undefined) return;
       if (err?.jsonRpcError) {
         process.stdout.write(JSON.stringify({
           jsonrpc: '2.0',

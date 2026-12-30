@@ -321,6 +321,20 @@ Your AI assistant's permissions are controlled by the **role assigned to your AP
 
 ### Common Issues
 
+#### My first request fails because of the subscription
+
+The proxy checks the company's connection before forwarding your first request.
+Look at `error.data.code` in the JSON-RPC response.
+
+- `mcp_plan_not_included` means the current subscription and add-ons provide no MCP
+  calls. Ask the company owner to check the subscription. Retrying or replacing the
+  key will not change the allowance.
+- `subscription_pending_activation` means the paid plan still needs activation.
+
+Both responses include `retryable: false` in `error.data`. A temporary rate limit
+on a key or an included allowance still follows the normal retry policy.
+The proxy never retries a tool call after an uncertain write.
+
 #### "Missing required environment variables"
 
 **Cause:** `UTEAMUP_API_KEY` or `UTEAMUP_SECRET` not set in MCP configuration.

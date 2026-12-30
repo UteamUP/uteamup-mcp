@@ -121,6 +121,83 @@ function runProxy({ backend, requests, closeAfter = requests.length, sequential 
   });
 }
 
+describe('MCP subscription decisions through the stdio proxy', () => {
+  const message = 'Áskrift fyrirtækisins nær ekki yfir MCP.';
+  const excluded = { code: 'mcp_plan_not_included', message, detail: 'private-detail' };
+  const legacy = { plan: 'Basic', limit: 0, message: 'Please try again later.', retryAfterSeconds: 60 };
+
+  test.each([
+    [403, excluded, excluded.code, message],
+    [402, { code: 'subscription_pending_activation' }, 'subscription_pending_activation', /activated/],
+    [429, legacy, excluded.code, /does not include MCP/],
+    [429, { ...legacy, plan: 'Standard' }, excluded.code, /does not include MCP/]
+  ])('reports the first request denial (HTTP %i, case %#) without sending a tool call', async (status, body, code, expected) => {
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "shared-token");',
+        'nock(BASE).post("/mcp", body => body.params.name === "uteamup_tenant_api_directory_get")',
+        `  .reply(${status}, ${JSON.stringify(body)});`,
+        `nock(BASE).post("/mcp").reply(200, ${JSON.stringify(success(1))});`
+      ].join('\n'),
+      requests: [toolCall(1)],
+      env: { UTEAMUP_MAX_RETRIES: '1' }
+    });
+    expect(result.status).toBe(0);
+    expect(result.pending).toHaveLength(1);
+    expect(result.responses).toEqual([{
+      jsonrpc: '2.0', id: 1,
+      error: { code: -32000, message: expect.stringMatching(expected), data: { code, retryable: false } }
+    }]);
+    expect(result.stderr + JSON.stringify(result.responses)).not.toMatch(/private-detail|retry shortly|try again later/i);
+    expect(result.stderr).not.toContain(message);
+  }, TEST_TIMEOUT_MS);
+
+  test('does not refresh routing or replay discovery on a dedicated zero allowance', async () => {
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "shared-token");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
+        'oauth(DEDICATED, "ded-token");',
+        `nock(DEDICATED).post("/mcp").reply(429, ${JSON.stringify(legacy)});`,
+        `nock(DEDICATED).post("/mcp").reply(200, ${JSON.stringify(listSuccess(2))});`,
+        `directory(${JSON.stringify(disabledEntry)});`
+      ].join('\n'),
+      requests: [toolsList(2)],
+      env: { UTEAMUP_MAX_RETRIES: '1' }
+    });
+    expect(result.status).toBe(0);
+    expect(result.responses[0].error.data).toEqual({ code: excluded.code, retryable: false });
+    expect(result.pending).toHaveLength(2);
+  }, TEST_TIMEOUT_MS);
+
+  test('keeps temporary throttling retryable on a plan with purchased calls', async () => {
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "shared-token");',
+        `directory(${JSON.stringify(disabledEntry)});`,
+        'nock(BASE).post("/mcp").reply(429, { plan: "Basic", limit: 20, remaining: 0 });',
+        `nock(BASE).post("/mcp").reply(200, ${JSON.stringify(listSuccess(3))});`
+      ].join('\n'),
+      requests: [toolsList(3)],
+      env: { UTEAMUP_MAX_RETRIES: '1' }
+    });
+    expect(result.status).toBe(0);
+    expect(result.responses).toEqual([listSuccess(3)]);
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
+  test('does not emit a denial with a null id for an initialization notification', async () => {
+    const result = await runProxy({
+      backend: `oauth(BASE, "shared-token"); nock(BASE).post("/mcp").reply(403, ${JSON.stringify(excluded)});`,
+      requests: [{ jsonrpc: '2.0', method: 'notifications/initialized' }],
+      closeAfter: 0
+    });
+    expect(result.status).toBe(0);
+    expect(result.pending).toEqual([]);
+    expect(result.responses).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+});
+
 describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
   test.each([429, 503])('recovers from HTTP %i at authorization before reading the directory', async status => {
     const result = await runProxy({
