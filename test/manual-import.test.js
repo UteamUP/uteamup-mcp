@@ -24,7 +24,13 @@ describe('direct manual import proxy', () => {
   afterEach(() => nock.cleanAll());
 
   it.each([
-    ['UteamupManualSources', { assetGuid }, { assetGuid, sources, truncated: false }],
+    ['UteamupManualSources', { assetGuid }, { assetGuid, sources, truncated: false, recent: [review] }],
+    ['UteamupManualSource', { reviewGuid, proposalGuid: idempotencyKey, reference: 0 }, {
+      reviewGuid, proposalGuid: idempotencyKey, revision: 3, documentName: 'Pump.pdf',
+      source: { documentGuid, version: 3, page: 5, line: 2, endLine: 2 },
+      lines: [{ line: 1, text: null, restricted: true }, { line: 2, text: 'Inspect filter annually', restricted: false }],
+      moreBefore: false, moreAfter: false, visualReviewRequired: false,
+    }],
     ['UteamupManualEstimate', { assetGuid, idempotencyKey, sources, operations: ['scan', 'text'] }, estimate],
     ['UteamupManualEstimateReceipt', { quoteGuid: estimate.quoteGuid }, estimate],
     ['UteamupManualRead', { assetGuid, idempotencyKey, sources }, review],
