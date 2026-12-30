@@ -125,7 +125,36 @@ function runProxy({ backend, requests, closeAfter = requests.length, sequential 
   });
 }
 
+async function expectProxyExchanges(requests, responses) {
+  const result = await runProxy({
+    requests, sequential: true,
+    backend: [
+      'oauth("fixture-token");',
+      'const { isDeepStrictEqual } = require("node:util");',
+      `const requests = ${JSON.stringify(requests)};`,
+      `const responses = ${JSON.stringify(responses)};`,
+      'requests.forEach((request, i) => nock(BASE).matchHeader("authorization", "Bearer fixture-token")',
+      '  .post("/mcp", body => isDeepStrictEqual(body, request)).reply(200, responses[i]));'
+    ].join('\n')
+  });
+  expect(result.status).toBe(0);
+  expect(result.pending).toEqual([]);
+  expect(result.responses).toStrictEqual(responses);
+}
+
 describe('MCP proxy resilience (real stdio proxy, mocked backend)', () => {
+  test('preserves assistant scopes and sends only the selected grant GUID for revocation', async () => {
+    const read = { grantGuid: 'a829756b-9b8d-40ea-8a31-602c107b3235', clientName: 'Assistant', scope: 'mcp:read' };
+    const full = { ...read, grantGuid: '12fc94cc-aa49-4555-a32b-cbaaab5e1d00', scope: 'mcp:full' };
+    const list = { name: 'uteamup_assistant_connection_list', arguments: {} };
+    const stop = { name: 'uteamup_assistant_connection_revoke', arguments: { grantGuid: full.grantGuid } };
+    const requests = [list, stop, list].map((params, i) => ({ jsonrpc: '2.0', id: i + 1, method: 'tools/call', params }));
+    const responses = [[read, full], true, [read]].map((value, i) => ({
+      jsonrpc: '2.0', id: i + 1, result: { content: [{ type: 'text', text: JSON.stringify(value) }] }
+    }));
+    await expectProxyExchanges(requests, responses);
+  }, TEST_TIMEOUT_MS);
+
   test('preserves catalog discovery, literal KKS queries and reviewed project linkage', async () => {
     const searchTool = 'uteamup_codecatalog_search';
     const createTool = 'uteamup_workorder_create';
@@ -160,20 +189,7 @@ describe('MCP proxy resilience (real stdio proxy, mocked backend)', () => {
       ...results.map((rows, i) => data(i + 2, rows)),
       data(8, { guid: '29678901-1234-4123-8123-123456789012', projectGuid, codeCatalogEntryGuid: station.guid })
     ];
-    const result = await runProxy({
-      backend: [
-        'oauth("fixture-token");',
-        'const { isDeepStrictEqual } = require("node:util");',
-        `const requests = ${JSON.stringify(requests)};`,
-        `const responses = ${JSON.stringify(responses)};`,
-        'requests.forEach((request, i) => nock(BASE).matchHeader("authorization", "Bearer fixture-token")',
-        '  .post("/mcp", body => isDeepStrictEqual(body, request)).reply(200, responses[i]));'
-      ].join('\n'),
-      requests, sequential: true
-    });
-    expect(result.status).toBe(0);
-    expect(result.pending).toEqual([]);
-    expect(result.responses).toEqual(responses);
+    await expectProxyExchanges(requests, responses);
   }, TEST_TIMEOUT_MS);
 
   test.each(['Claude', 'OpenAI', 'other MCP client'])('preserves operational validation feedback for %s', async clientName => {
