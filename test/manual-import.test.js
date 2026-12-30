@@ -76,6 +76,16 @@ describe('direct manual import proxy', () => {
         kind: 'part', operation: 'link', recordGuid: '11111111-1111-4111-8111-111111111111',
         quantity: 4, alreadyLinked: true }],
     }],
+    ['UteamupManualDiff', { reviewGuid, documentGuid, page: 1, pageSize: 10 }, {
+      reviewGuid, documentGuid, assetGuid, maturity: 'Preview', state: 'compared', version: 3,
+      previousVersion: 2, changed: 1, removed: 0, check: 0, added: 0, creditsCharged: 0, more: false,
+      items: [{ change: 'changed', checkOriginal: true, impacts: [{ kind: 'work', completed: false,
+        referenceGuid: idempotencyKey }], before: { source: { version: 2, page: 4 } },
+        after: { source: { version: 3, page: 5 } } }],
+    }],
+    ['UteamupManualDiff', { reviewGuid, documentGuid }, {
+      reviewGuid, documentGuid, maturity: 'Preview', state: 'unavailable', items: [],
+    }],
     ['UteamupManualPages', { reviewGuid, page: 2, pageSize: 5 }, [{
       documentGuid, version: 3, page: 6, state: 'checkOriginal',
       visualReviewRequired: true, hasReadableText: true, reused: true,
