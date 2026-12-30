@@ -20,6 +20,20 @@ describe('direct manual import proxy', () => {
   it.each([
     ['UteamupManualSources', { assetGuid }, { assetGuid, sources, truncated: false }],
     ['UteamupManualRead', { assetGuid, idempotencyKey, sources }, review],
+    ['UteamupManualProposals', { reviewGuid, kind: 'maintenance', page: 1, pageSize: 10 }, {
+      reviewGuid, revision: 3, counts: { maintenance: 1 }, hasMore: false, items: [{
+        proposalGuid: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+        kind: 'maintenance', name: 'Inspect filter', decision: 'Pending', edited: false, submitted: false,
+        flags: ['checkNumber'], source: { documentGuid, version: 3, page: 6, line: 2, endLine: 3 },
+        comparison: { checked: true, truncated: false, matches: [] },
+        maintenance: { calendarIntervalDays: 365, meterInterval: 4000, meterUnit: 'hours', minutes: 60,
+          listKind: 'task', steps: [], warnings: [], instructions: [],
+          figures: [{ printed: '4.000', value: 4000, unit: 'hours', requiresCheck: true }] },
+      }],
+    }],
+    ['UteamupManualRevise', { reviewGuid, revision: 3, idempotencyKey, action: 'correct',
+      proposalGuids: ['eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'], correction: { minutes: 45 } },
+      { ...review, revision: 4, status: 'AwaitingReview' }],
     ['UteamupManualReview', { reviewGuid }, {
       ...review, status: 'AwaitingReview', revision: 3, pageCount: 8, readPages: 7, needsReview: 2,
     }],
