@@ -9,6 +9,12 @@ describe('direct manual import proxy', () => {
   const reviewGuid = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
   const idempotencyKey = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
   const sources = [{ documentGuid, version: 3 }];
+  const estimate = {
+    assetGuid, quoteGuid: '12121212-1212-4212-8212-121212121212', status: 'Estimated', maturity: 'Preview',
+    operations: ['scan', 'text'], maximumCredits: 39, usedCredits: 0, reservedCredits: 0, canStart: false,
+    lines: [{ key: 'scan', quantity: 1, maximumCredits: 13 }, { key: 'text', quantity: 1, maximumCredits: 26 }],
+    balance: { remaining: 35, availableForOneRequest: 35 }, shortfall: 4, reason: 'insufficientCredits',
+  };
   const review = {
     assetGuid, reviewGuid, sources, revision: 1, status: 'Queued',
     maturity: 'General', creditsCharged: 0, includesPaidAnalysis: false,
@@ -19,6 +25,8 @@ describe('direct manual import proxy', () => {
 
   it.each([
     ['UteamupManualSources', { assetGuid }, { assetGuid, sources, truncated: false }],
+    ['UteamupManualEstimate', { assetGuid, idempotencyKey, sources, operations: ['scan', 'text'] }, estimate],
+    ['UteamupManualEstimateReceipt', { quoteGuid: estimate.quoteGuid }, estimate],
     ['UteamupManualRead', { assetGuid, idempotencyKey, sources }, review],
     ['UteamupManualProposals', { reviewGuid, kind: 'maintenance', page: 1, pageSize: 10 }, {
       reviewGuid, revision: 3, counts: { maintenance: 1 }, hasMore: false, items: [{
