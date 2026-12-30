@@ -29,7 +29,14 @@ describe('direct manual import proxy', () => {
   beforeEach(() => nock.cleanAll());
   afterEach(() => nock.cleanAll());
 
+  const history = { assetGuid, maturity: 'Preview', creditsCharged: 0, changed: false, truncated: false,
+    items: [{ referenceGuid: documentGuid, kind: 'work', dayUtc: '2026-12-12', version: 'a'.repeat(64) }] };
+
   it.each([
+    ['UteamupManualHistory', { assetGuid }, history],
+    ['UteamupManualArticleHistory', { articleGuid: reviewGuid }, {
+      ...history, articleGuid: reviewGuid, changed: true, items: [],
+    }],
     ['UteamupManualSources', { assetGuid }, { assetGuid, sources, truncated: false, recent: [review] }],
     ['UteamupManualSource', { reviewGuid, proposalGuid: idempotencyKey, reference: 0 }, {
       reviewGuid, proposalGuid: idempotencyKey, revision: 3, documentName: 'Pump.pdf',
