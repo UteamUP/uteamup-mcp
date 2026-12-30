@@ -85,7 +85,12 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
    and estimated total. For each group the user confirms, call
    `uteamup_stock_create_suggested_order_po` with that `vendorGuid`. The result is a Draft.
    Only submit it with `uteamup_stock_submit_purchase_order` after a separate yes.
-10. **Receive.** Read the order with `uteamup_stock_get_purchase_order`, confirm the received
+10. **Receive.** Read the order with `uteamup_stock_get_purchase_order`. Preview orders
+    with `vendorEmailDueAtUtc` still await a supplier delivery outcome. A deadline passing does
+    not establish delivery. Use the `AwaitingSupplierEmail` status filter for unresolved orders.
+    If the deadline is present or `requiresApprovalBeforeReceipt` is true, stop and let the
+    person responsible review the order in UteamUP. Only the approver can withdraw a hold.
+    For an eligible order, confirm the received
     quantities per line, then call `uteamup_stock_receive_purchase_order` with `purchaseOrderGuid`,
     `receivedItems` (`purchaseOrderItemGuid`, `receivedQuantity`; serialized lines also need `serialNumbers`) and a new `idempotencyKey`.
 
