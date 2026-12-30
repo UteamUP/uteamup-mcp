@@ -125,6 +125,36 @@ describe('asset maintenance plan MCP tools', () => {
 
   it.each([
     ['UteamupAssetMaintenancePlanList', { assetExternalGuid }, [planResponse]],
+    [
+      'UteamupAssetMaintenancePlanCoverage',
+      {
+        assetExternalGuid,
+        serviceName: 'Oil change',
+        workorderTemplateGuid: templateExternalGuid,
+        calendarIntervalDays: 30,
+      },
+      {
+        maturity: 'Preview',
+        visibleRecordsOnly: true,
+        assetGuid: assetExternalGuid,
+        assetName: 'Engine',
+        checkedSources: ['planItem'],
+        reviewRecommended: true,
+        truncated: false,
+        candidates: [
+          {
+            source: 'planItem',
+            referenceGuid: itemExternalGuid,
+            parentGuid: planExternalGuid,
+            name: 'Oil change',
+            dueAt: null,
+            calendarIntervalDays: 30,
+            reason: 'sameNameAndInterval',
+            choices: ['link', 'update', 'replace', 'skip', 'keepBoth'],
+          },
+        ],
+      },
+    ],
     ['UteamupAssetMaintenancePlanGet', { planExternalGuid }, planResponse],
     [
       'UteamupAssetMaintenancePlanCreate',
