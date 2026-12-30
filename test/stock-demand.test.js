@@ -25,4 +25,13 @@ describe('stock demand proposal', () => {
     expect(JSON.parse(response.body.result.content[0].text)).toEqual(result);
     expect(nock.isDone()).toBe(true);
   });
+
+  test('delivery answers retain the selected order and cursor with no confirmation', async () => {
+    const args = { orderGuid: '11111111-1111-4111-8111-111111111111', before: '22222222-2222-4222-8222-222222222222' };
+    const page = { items: [{ orderGuid: args.orderGuid, checkDelivery: true, answer: { decision: 'later', date: '2027-02-03' } }], before: null };
+    const response = await callMcpTool('https://api.test.com', 'test-token', 'UteamupStockGetDeliveryAnswers',
+      args, successReply(page), args);
+    expect(JSON.parse(response.body.result.content[0].text)).toEqual(page);
+    expect(nock.isDone()).toBe(true);
+  });
 });
