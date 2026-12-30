@@ -25,6 +25,7 @@ coverage/
 dist/
 build/
 *.tgz
+/sbom-mcp.cdx.json
 
 # Stale local backups (never commit — security audit P1 UTEAMUP-SEC-2026-05-14-002)
 *.backup

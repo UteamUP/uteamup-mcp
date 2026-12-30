@@ -36,8 +36,13 @@ const {
   collectResponseBody,
   getMcpRetryLimit,
   parseOAuthTokenResponse,
+  redactPrivateLinks,
   toPublicErrorMessage
 } = require('./lib/transport-security');
+
+function writeClientMessage(message) {
+  process.stdout.write(redactPrivateLinks(JSON.stringify(message)) + '\n');
+}
 
 const { version: VERSION } = require('./package.json');
 
@@ -652,7 +657,7 @@ function postToBackend(request, requestId, data, token, origin, { forwardNotific
                 parseSseMessages(responseData), request.id);
               if (forwardNotifications) {
                 for (const notification of notifications) {
-                  process.stdout.write(JSON.stringify(notification) + '\n');
+                  writeClientMessage(notification);
                 }
               }
               if (parsed) {
@@ -1006,11 +1011,11 @@ async function main() {
   });
 
   const writeErrorResponse = (code, message, id = null) => {
-    process.stdout.write(JSON.stringify({
+    writeClientMessage({
       jsonrpc: '2.0',
       error: { code, message },
       id
-    }) + '\n');
+    });
   };
 
   const processInputEvent = async inputEvent => {
@@ -1046,7 +1051,7 @@ async function main() {
     // Liveness check of this proxy: needs neither a token nor the backend.
     if (request.method === 'ping') {
       if (request.id !== undefined && request.id !== null) {
-        process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: {} }) + '\n');
+        writeClientMessage({ jsonrpc: '2.0', id: request.id, result: {} });
       }
       return;
     }
@@ -1071,7 +1076,7 @@ async function main() {
         response.id = request.id;
       }
 
-      process.stdout.write(JSON.stringify(response) + '\n');
+      writeClientMessage(response);
       trace('Response sent', { requestId, responseId: request.id });
     } catch (err) {
       error('Request processing error', {
@@ -1082,11 +1087,11 @@ async function main() {
       });
 
       if (err?.jsonRpcError) {
-        process.stdout.write(JSON.stringify({
+        writeClientMessage({
           jsonrpc: '2.0',
           error: err.jsonRpcError,
           id: request.id ?? null
-        }) + '\n');
+        });
       } else {
         writeErrorResponse(-32603, toPublicErrorMessage(err), request.id ?? null);
       }

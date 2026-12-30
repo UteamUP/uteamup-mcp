@@ -7,6 +7,14 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 
 describe('Logger', () => {
+  test('redacts recipient-only sensor paths in messages and nested JSON', () => {
+    const path = '/api/sensor-exports/recipient_private-01';
+    expect(redactSensitive({ path, detail: JSON.stringify({ path }) })).toEqual({
+      path: '/api/sensor-exports/[REDACTED]',
+      detail: '{"path":"/api/sensor-exports/[REDACTED]"}',
+    });
+  });
+
   test('redacts capability and OAuth fields recursively without hiding diagnostic codes', () => {
     const keys = ['uploadUrl', 'upload_url', 'downloadUrl', 'download_url',
       'client_assertion', 'assertion', 'code', 'state', 'email'];
