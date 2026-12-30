@@ -15,6 +15,12 @@ describe('direct manual import proxy', () => {
     lines: [{ key: 'scan', quantity: 1, maximumCredits: 13 }, { key: 'text', quantity: 1, maximumCredits: 26 }],
     balance: { remaining: 35, availableForOneRequest: 35 }, shortfall: 4, reason: 'insufficientCredits',
   };
+  const reusedFrom = {
+    itemGuid: '14214214-1212-4212-8212-141414141414', assetGuid: '12121212-1212-4212-8212-141414141414',
+    assetName: 'Pump 2', modelNumber: 'LP-02', name: 'Check pressure', documentName: 'Pump.pdf',
+    approvedAt: '2026-12-29T10:00:00Z', calendarIntervalDays: 30, maturity: 'Preview', creditsCharged: 0,
+    source: { documentGuid, version: 3, page: 6, line: 2, endLine: 3 },
+  };
   const review = {
     assetGuid, reviewGuid, sources, revision: 1, status: 'Queued',
     maturity: 'General', creditsCharged: 0, includesPaidAnalysis: false,
@@ -34,6 +40,8 @@ describe('direct manual import proxy', () => {
     ['UteamupManualEstimate', { assetGuid, idempotencyKey, sources, operations: ['scan', 'text'] }, estimate],
     ['UteamupManualEstimateReceipt', { quoteGuid: estimate.quoteGuid }, estimate],
     ['UteamupManualRead', { assetGuid, idempotencyKey, sources }, review],
+    ['UteamupManualRead', { assetGuid, idempotencyKey, sources, reuseItemGuid: reusedFrom.itemGuid },
+      { ...review, status: 'AwaitingReview', maturity: 'Preview', reusedFrom }],
     ['UteamupManualProposals', { reviewGuid, kind: 'maintenance', page: 1, pageSize: 10 }, {
       reviewGuid, revision: 3, counts: { maintenance: 1 }, hasMore: false, items: [{
         proposalGuid: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
