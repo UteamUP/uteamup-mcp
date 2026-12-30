@@ -304,21 +304,29 @@ describe('auto-bug reporter', () => {
     }
   });
 
-  test('never rejects when reporting endpoint fails or errors out', async () => {
-    nock(SHARED_ORIGIN)
-      .get('/api/bugsandfeatures/anon-token')
-      .twice()
-      .replyWithError('ECONNREFUSED');
-
-    const reporter = createAutoBugReporter({
-      sharedOrigin: SHARED_ORIGIN,
-      appVersion: '2.11.5',
-      enabled: true
+  test('HTTP and crash reports resolve false when the token connection is refused', async () => {
+    // Nock's replyWithError can emit a late error on its mock socket during teardown.
+    const refused = [];
+    const request = jest.spyOn(https, 'request').mockImplementation((url, options) => {
+      const req = new EventEmitter();
+      req.end = () => process.nextTick(() => {
+        refused.push([options.method, url.href]);
+        req.emit('error', Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }));
+        req.emit('close');
+      });
+      return req;
     });
 
-    await expect(reporter.reportHttpError('POST', '/mcp', 504, 'gateway timeout')).resolves.toBe(false);
-    await expect(reporter.reportCrash('UncaughtException', new Error('fatal boom'))).resolves.toBe(false);
-    expect(nock.isDone()).toBe(true);
+    try {
+      const reporter = createAutoBugReporter({ enabled: true });
+      const tokenRequest = ['GET', SHARED_ORIGIN + '/api/bugsandfeatures/anon-token'];
+      await expect(reporter.reportHttpError('POST', '/mcp', 504)).resolves.toBe(false);
+      expect(refused).toEqual([tokenRequest]);
+      await expect(reporter.reportCrash('UncaughtException', new Error('fatal boom'))).resolves.toBe(false);
+      expect(refused).toEqual([tokenRequest, tokenRequest]);
+    } finally {
+      request.mockRestore();
+    }
   });
 
   test.each(['uncaughtException', 'unhandledRejection'])('%s exits with status 1 without leaking the error', event => {
