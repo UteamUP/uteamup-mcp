@@ -37,6 +37,14 @@ describe('direct manual import proxy', () => {
     ['UteamupManualReview', { reviewGuid }, {
       ...review, status: 'AwaitingReview', revision: 3, pageCount: 8, readPages: 7, needsReview: 2,
     }],
+    ['UteamupManualReceipt', { reviewGuid }, {
+      reviewGuid, assetGuid, revision: 5, receiptGuid: '88888888-8888-4888-8888-888888888888',
+      approvedAt: '2026-12-30T10:00:00Z', undoneAt: null, creditsCharged: 0, maturity: 'General',
+      items: [{ proposalGuid: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+        source: { documentGuid, version: 3, page: 6, line: 1, endLine: 2 },
+        kind: 'part', operation: 'link', recordGuid: '11111111-1111-4111-8111-111111111111',
+        quantity: 4, alreadyLinked: true }],
+    }],
     ['UteamupManualPages', { reviewGuid, page: 2, pageSize: 5 }, [{
       documentGuid, version: 3, page: 6, state: 'checkOriginal',
       visualReviewRequired: true, hasReadableText: true, reused: true,
