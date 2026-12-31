@@ -107,6 +107,7 @@ What the assistant can do there, bounded by your role:
 | Project stages | `uteamup_project_stage_list`, `uteamup_project_stage_create`, `uteamup_project_stage_update` |
 | Project materials (BOM) | `uteamup_project_bom_list`, `uteamup_project_bom_create`, `uteamup_project_bom_update` |
 | Work orders | `uteamup_workorder_list`, `uteamup_workorder_get`, `uteamup_workorder_create`, `uteamup_workorder_update`, `uteamup_workorder_complete` |
+| [Work order readiness](#work-order-readiness) | `uteamup_workorder_search`, `uteamup_workorder_pack`, `uteamup_workorder_waiting` (when advertised by the backend) |
 
 - **Archive, don't delete.** `uteamup_project_archive` is the cleanup for a project with history; its work orders, costs and logs stay.
 - **`uteamup_workorder_create` asks before it saves.** It answers `status: "needs_input"` with the questions to put to the user (for example which asset, location or industry code the work is for, and whether a photo is available). Nothing is saved yet: answer them in `entryReview` and send the call again with the **same** `idempotencyKey`.
@@ -151,6 +152,90 @@ AI: Done! All 5 work orders are now assigned to John Doe.
 ```
 
 ---
+
+## Work order readiness
+
+On the full connector at `https://api.uteamup.com/mcp`, follow `tools/list` through
+each `nextCursor`. Use the returned schemas for `tools/call`. The stdio proxy forwards
+the catalogue and results unchanged. If a tool is absent, report it as unavailable
+for this connection. The backend scopes results to the caller. Respect
+`WorkOrder.View` and any own-only scope (`WorkOrder.View.Own`) supported by the
+server. Never supply a different viewer or widen access after a denial.
+
+### Can we start work on the pump?
+
+1. Call `uteamup_workorder_search` with `{"searchFilter":"pump"}` (use the local
+   name, e.g. `dæla`). Check the ticket, name and status. If several jobs match,
+   ask which ticket the user means. If none match, ask for the ticket or location.
+2. Use the selected result's `guid` in `uteamup_workorder_pack` with
+   `{"workorderGuid":"<job-guid>"}`. An asset GUID cannot identify the job.
+3. Only `ready` means ready now. For `readyFrom`, show `readyFromUtc` in the
+   user's time zone and refresh before starting. For `missing`, explain each
+   blocker, responsible team and action. A due delivery is an estimate. Reading
+   the pack neither starts the job nor approves a permit.
+
+Translate `reason`, `owner` and `nextStep` into the user's language. For example,
+“Birgðateymið þarf að útvega tvær þéttingar” describes a two-seal shortage. Use
+`itemName`, `missingQuantity`, `expectedAtUtc` and `sourceGuid` only when supplied.
+For an unknown key, say the blocker needs review and open the work order. Never
+rank employees or infer readiness from dates, reasons, shelf picks or cached data.
+
+| Reason | Team and action |
+|---|---|
+| `part`, `tool`, `chemical` | Inventory (`inventory`) finds stock (`sourceStock`) or receives the order (`receiveOrder`). |
+| `schedule` or any `waitUntil` | Show the team's earliest time and check again then. |
+| `predecessor`, `drawing`, `qualification` | Planning (`planner`) finishes the prior job (`completePredecessor`), attaches the drawing (`attachDrawing`) or assigns a qualified crew (`assignQualifiedCrew`). |
+| `permit`, `shutdown` | Safety (`safety`) activates the permit (`activatePermit`). Operations (`operations`) confirms the shutdown (`confirmShutdown`). |
+| `hold`, `closed` | Planning reviews the hold for release (`releaseHold`) or checks the job status (`reviewStatus`). |
+
+### What is blocked next week?
+
+Call `uteamup_workorder_waiting` with the next Monday and following Monday
+at midnight in the scheduling time zone, each converted to UTC. For example,
+for the week of 4 January 2027 in Reykjavík, use these arguments.
+
+```json
+{"fromUtc":"2027-01-04T00:00:00Z","toUtc":"2027-01-11T00:00:00Z","page":1,"pageSize":25}
+```
+
+The `startDate` interval includes the start and excludes the end. Add
+`"reason":"part"` for parts only. Omit the reason for all open blocked or future
+jobs. All arguments are optional. Page through `items` using `page`, `pageSize`
+(maximum 100) and `totalCount`, keeping the filters fixed. An empty page says
+nothing about the readiness of an individual job.
+
+For `503 readiness_refreshing`, show “Readiness temporarily unavailable” and
+respect `Retry-After` when exposed. A stdio client can receive only a generic
+HTTP 503 error. On tool errors, denial, incomplete data or unknown state, report
+that readiness could not be verified. Never substitute an empty result or “ready”.
+
+### Pick and return stock
+
+Use the latest pack's `version`, follow `pickList` in shelf order by stock and
+`binCode`, and label the box with `boxCode` (the work order GUID). Without
+`Stock.View` and location grants, picks or shortage details may be hidden.
+Do not reconstruct them. Confirm the actual pick with the user.
+
+- For a job-linked pick, use the authorized Stock UI or its REST client
+  (`StockTransaction.Create`, separate from MCP credentials). For
+  `POST /api/Stock/workorder/{workorderGuid}/take-stock`, map `kind`
+  `part/tool/chemical` to `ItemType` `Part/Tool/Chemical`. Send `ItemGuid`,
+  `StockItemGuid`, `Quantity` and `Reason`. Keep `stockGuid` distinct from
+  `stockItemGuid`. For `trackingMode: "Serialized"`, require the actual
+  `UnitGuid` and quantity 1 per unit. For `Quantity`, use the confirmed amount.
+- Save the take receipt. Read `uteamup_stock_get_workorder_stock` with
+  `workorderGuid` to reconcile taken and returned amounts. Return **only** the
+  unused quantity and units explicitly identified by the user. For
+  `POST /api/Stock/workorder/{workorderGuid}/return-stock`, match the original
+  `StockTakeItemGuid`, `StockItemGuid` and `StockTransactionGuid` to the job
+  and quantity. Stop if the receipt cannot be matched. Never auto-return on close.
+  Reconcile an uncertain write before retrying and refresh the pack after changes.
+- `uteamup_stock_ops_batch` (`Stock.Update`) is for separate stock movements.
+  Its `operations` entries take `operationId` (GUID), `type` (`take` or `return`)
+  for these movements, `stockItemGuid` and `quantity`. Reuse the same operation
+  ID and payload on retry and check each receipt. This schema cannot link a
+  work order, serialized unit or original take receipt. Never substitute it for
+  the job-linked steps above.
 
 ## Installation
 
