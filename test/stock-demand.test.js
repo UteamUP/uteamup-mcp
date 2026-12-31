@@ -26,6 +26,18 @@ describe('stock demand proposal', () => {
     expect(nock.isDone()).toBe(true);
   });
 
+  test('last buy preserves an unknown total, the cutoff and the earlier review date', async () => {
+    const args = { partGuid: '11111111-1111-4111-8111-111111111111', months: 3 };
+    const result = { maturity: 'Preview', canDraft: false, parts: [
+      { partGuid: args.partGuid, netShortage: null, checks: ['CheckDeliveryDates'],
+        source: 'CompanyReview', lastOrderBy: '2028-02-29', reviewBy: '2028-02-03' }
+    ] };
+    const response = await callMcpTool('https://api.test.com', 'test-token', 'UteamupStockLastBuy',
+      args, successReply(result), args);
+    expect(JSON.parse(response.body.result.content[0].text)).toEqual(result);
+    expect(nock.isDone()).toBe(true);
+  });
+
   test('delivery answers retain the selected order and cursor with no confirmation', async () => {
     const args = { orderGuid: '11111111-1111-4111-8111-111111111111', before: '22222222-2222-4222-8222-222222222222' };
     const page = { items: [{ orderGuid: args.orderGuid, checkDelivery: true, answer: { decision: 'later', date: '2027-02-03' } }], before: null };
