@@ -29,6 +29,7 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_part_get_stock_levels` | Stock per location (read only) | `partGuid` |
 | `uteamup_part_create` | New part | `name`, `description`, `partNumber`, `manufacturer`, `modelNumber`, `sku`, `unitOfMeasure`, `value`, `currencyGuid`, `vendorGuid`, `categoryGuid`, `weightKg`, `notes` |
 | `uteamup_part_update` | Change part fields (omitted fields stay) | `partGuid` + the fields to change |
+| `uteamup_part_substitutes` | Preview explicit alternatives and successors. Optional evidence for one asset | `partGuid`, optional `assetGuid` and `reviewGuid` |
 | `uteamup_part_list_cross_references` | OEM, alternate and superseded numbers | `partGuid` |
 | `uteamup_part_add_cross_reference` | Add a number | `partGuid`, `referenceType` (OEM, Alternate, Supersedes, SupersededBy, Competitor, Custom), `referenceNumber`, `manufacturer`, `relatedPartGuid`, `notes` |
 | `uteamup_part_delete_cross_reference` | Remove a number | `partGuid`, `referenceGuid` |
@@ -93,6 +94,13 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 9. **Report** the part with its key numbers and what was linked; offer the next step.
 
 ## Rules
+
+- For substitutions, separate an explicit catalog link, type fitment, a reviewed
+  drawing page, a reviewed manual page and a dated installation record.
+  Only use a completed manual review explicitly selected for this asset by its
+  owner. Report unknowns and any truncation.
+  A technical reviewer still needs to approve the choice. Never place an order,
+  infer approval or claim current installation from this comparison.
 
 - Identifiers are GUIDs. Search or list first and reuse the returned GUID; never guess one and
   never use integer ids (`id`, `categoryId`, `vendorId` arguments).
