@@ -185,6 +185,20 @@ test('free read preserves recent drafts and distinguishes readable pages from vi
   ]);
 }, TEST_TIMEOUT_MS);
 
+test('an incomplete procedure preserves its separate page reference and restricted line', async () => {
+  const edge = { ...source, page: 5, line: 31, endLine: 31 };
+  const held = { ...task, flags: [...task.flags, 'checkPageBreak'],
+    maintenance: { ...task.maintenance, pageBreakSources: [edge] } };
+  await exchange([
+    [proposals, { ...selection, items: [held] }],
+    [{ ...excerpt, args: { ...excerpt.args, reference: 1 } }, {
+      reviewGuid, proposalGuid, revision: 3, documentName: 'Pump.pdf', source: edge,
+      lines: [{ line: 31, text: null, restricted: true }],
+      moreBefore: true, moreAfter: false, visualReviewRequired: true,
+    }],
+  ]);
+}, TEST_TIMEOUT_MS);
+
 test('paired intervals, inline warnings, ambiguous figures and incomplete bounds stay beside the original lines', async () => {
   await exchange([
     [proposals, selection],
