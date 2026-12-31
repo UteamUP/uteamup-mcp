@@ -371,6 +371,42 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     expect(result.pending).toEqual([]);
   }, TEST_TIMEOUT_MS);
 
+  test.each([
+    ['list', '/mcp/read-only', { kind: 'automation', page: 1, pageSize: 12 }],
+    ['get', '/mcp/read-only', { kind: 'stock', requestGuid: '7688ec2a-5aee-4677-a92f-6a2c88ca109a' }],
+    ['decide', '/mcp', {
+      kind: 'stock', requestGuid: '7688ec2a-5aee-4677-a92f-6a2c88ca109a',
+      reviewVersion: 'a'.repeat(64), approve: false, reason: 'Review by the owner', confirm: true
+    }]
+  ])('preserves the human-only inbox %s refusal on the tenant channel', async (op, channel, args) => {
+    const request = { ...toolCall(60), params: { name: 'uteamup_inbox_' + op, arguments: args } };
+    const reply = {
+      jsonrpc: '2.0', id: request.id,
+      result: {
+        isError: true,
+        content: [{ type: 'text', text: 'Only a person signed in to UteamUP can do this. Finish it here: https://app.uteamup.com/approvals/inbox' }]
+      }
+    };
+    const result = await runProxy({
+      backend: [
+        `oauth(BASE, "shared", "${channel}");`,
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))}, "${channel}");`,
+        `oauth(DEDICATED, "inbox-tenant", "${channel}");`,
+        `nock(DEDICATED).matchHeader("authorization", "Bearer inbox-tenant").post("${channel}",
+          body => body.params?.name === "${request.params.name}" &&
+            require("node:util").isDeepStrictEqual(body.params.arguments, ${JSON.stringify(args)}))
+          .reply(200, ${JSON.stringify(reply)});`
+      ].join('\n'),
+      requests: [request],
+      env: { UTEAMUP_MCP_PATH: channel }
+    });
+    expect(result.status).toBe(0);
+    expect(result.responses).toEqual([reply]);
+    expect(result.pending).toEqual([]);
+    expect(result.stderr).not.toContain('Review by the owner');
+    expect(result.stderr).not.toContain('a'.repeat(64));
+  }, TEST_TIMEOUT_MS);
+
   test.each([true, false])('forwards a stock question on the read-only channel and preserves the result (allowed=%s)', async allowed => {
     const question = 'Hvaða birgðir kostuðu mest í ár?';
     const request = {
