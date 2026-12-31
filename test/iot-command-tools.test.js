@@ -21,7 +21,7 @@ const {
 } = require('./helpers/mcp-error-tests');
 
 describe('governed IoT command tools', () => {
-  const baseUrl = 'https://api.test.com';
+  const baseUrl = 'https://api.uteamup.com';
   const accessToken = 'test_access_token_iot_commands';
   const definitionGuid = '11111111-1111-4111-8111-111111111111';
   const deviceTypeGuid = '22222222-2222-4222-8222-222222222222';
@@ -49,30 +49,30 @@ describe('governed IoT command tools', () => {
   };
   const tools = [
     {
-      name: 'UteamupIoTCommandDefinitionsList',
+      name: 'uteamup_io_t_command_definitions_list',
       args: { deviceTypeGuid },
     },
     {
-      name: 'UteamupIoTCommandDefinitionHistory',
+      name: 'uteamup_io_t_command_definition_history',
       args: { deviceTypeGuid },
     },
     {
-      name: 'UteamupIoTCommandDefinitionCreate',
+      name: 'uteamup_io_t_command_definition_create',
       args: { request: createDefinition },
     },
     {
-      name: 'UteamupIoTCommandDefinitionUpdate',
+      name: 'uteamup_io_t_command_definition_update',
       args: {
         definitionGuid,
         request: { ...createDefinition, expectedUpdatedAt },
       },
     },
     {
-      name: 'UteamupIoTCommandControlGet',
+      name: 'uteamup_io_t_command_control_get',
       args: {},
     },
     {
-      name: 'UteamupIoTCommandControlUpdate',
+      name: 'uteamup_io_t_command_control_update',
       args: {
         request: {
           idempotencyKey,
@@ -83,7 +83,7 @@ describe('governed IoT command tools', () => {
       },
     },
     {
-      name: 'UteamupIoTCommandRequestPreview',
+      name: 'uteamup_io_t_command_request_preview',
       args: {
         request: {
           idempotencyKey,
@@ -95,7 +95,7 @@ describe('governed IoT command tools', () => {
       },
     },
     {
-      name: 'UteamupIoTCommandRequestsList',
+      name: 'uteamup_io_t_command_requests_list',
       args: {
         page: 1,
         pageSize: 25,
@@ -106,30 +106,30 @@ describe('governed IoT command tools', () => {
       },
     },
     {
-      name: 'UteamupIoTCommandRequestGet',
+      name: 'uteamup_io_t_command_request_get',
       args: { requestGuid },
     },
     {
-      name: 'UteamupIoTCommandRequestConfirm',
+      name: 'uteamup_io_t_command_request_confirm',
       args: { requestGuid, request: decision },
     },
     {
-      name: 'UteamupIoTCommandRequestApprove',
+      name: 'uteamup_io_t_command_request_approve',
       args: { requestGuid, request: decision },
     },
     {
-      name: 'UteamupIoTCommandRequestReject',
+      name: 'uteamup_io_t_command_request_reject',
       args: { requestGuid, request: decision },
     },
     {
-      name: 'UteamupIoTCommandRequestCancel',
+      name: 'uteamup_io_t_command_request_cancel',
       args: {
         requestGuid,
         request: { ...decision, reason: 'Device entered maintenance.' },
       },
     },
     {
-      name: 'UteamupIoTCommandMonitoringGet',
+      name: 'uteamup_io_t_command_monitoring_get',
       args: {},
     },
   ];
@@ -142,7 +142,7 @@ describe('governed IoT command tools', () => {
 
   it('preserves an empty command-definition result', async () => {
     const response = await call(
-      'UteamupIoTCommandDefinitionsList',
+      'uteamup_io_t_command_definitions_list',
       {},
       successReply([]),
     );
@@ -153,7 +153,7 @@ describe('governed IoT command tools', () => {
 
   it('forwards an evidence-bound preview without caller-controlled scope', async () => {
     const preview = tools.find(
-      tool => tool.name === 'UteamupIoTCommandRequestPreview',
+      tool => tool.name === 'uteamup_io_t_command_request_preview',
     );
     let captured;
     nock(baseUrl)
@@ -182,7 +182,7 @@ describe('governed IoT command tools', () => {
 
   it('preserves immutable approval, delivery, and outcome evidence', async () => {
     const response = await call(
-      'UteamupIoTCommandRequestGet',
+      'uteamup_io_t_command_request_get',
       { requestGuid },
       successReply({
         requestGuid,

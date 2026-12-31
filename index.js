@@ -554,6 +554,19 @@ function createBackendHttpError(statusCode, responseData) {
     return transportError;
   }
 
+  // A REST-style challenge is a human decision, not a rejected bearer token.
+  // Expose only the machine code and a bounded purpose, never a grant or headers.
+  if (statusCode === 401 && body?.code === 'STEP_UP_REQUIRED') {
+    const message = 'Verify your existing credential in UteamUP before continuing.';
+    const data = { code: body.code };
+    if (typeof body.purpose === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(body.purpose)) {
+      data.purpose = body.purpose;
+    }
+    const transportError = createHttpError(message, statusCode);
+    transportError.jsonRpcError = { code: -32000, message, data };
+    return transportError;
+  }
+
   const detail = [body?.detail, body?.title, body?.message]
     .find(value => typeof value === 'string' && value.trim().length > 0);
   if (detail) {
@@ -620,7 +633,14 @@ function postToBackend(request, requestId, data, token, origin, { forwardNotific
             if (res.statusCode >= 400) {
               // Dedicated tenant responses must never be copied into shared diagnostics.
               void autoBugReporter.reportHttpError('POST', config.mcpPath, res.statusCode);
-              reject(createBackendHttpError(res.statusCode, responseData));
+              const failure = createBackendHttpError(res.statusCode, responseData);
+              // Deliver the challenge as a protocol response. Neither refreshing
+              // OAuth nor moving a request to a different origin can satisfy it.
+              if (res.statusCode === 401 && failure.jsonRpcError?.data?.code === 'STEP_UP_REQUIRED') {
+                resolve(request.id == null ? null : { jsonrpc: '2.0', id: request.id, error: failure.jsonRpcError });
+                return;
+              }
+              reject(failure);
               return;
             }
 

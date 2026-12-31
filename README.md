@@ -166,6 +166,39 @@ request a review version from the user, switch channels to bypass a refusal, or
 repeat a decision after an ambiguous response. The original screen remains
 responsible for permit signatures, purchase orders and UPMate confirmations.
 
+### Human confirmation and device commands
+
+Use the descriptions returned by `tools/list`. A listed action does not grant
+permission. API keys and linked assistants must never approve on someone's
+behalf or weaken safeguards. Show the server's refusal and finish link to the
+person. Do not change identity or repeat the call.
+
+- For a high-risk device command, confirming the exact preview is separate
+  from the second person's approval in [IoT commands](https://app.uteamup.com/iot/commands).
+  A key needs its own command opt-in where enforced. Read
+  `uteamup_io_t_command_request_get` with the original `requestGuid` for
+  approvals, delivery events and outcome evidence. Confirmation alone does
+  not prove delivery. The backend records audit receipts when it saves changes.
+- In IndependentApprovals Preview, only the owner who is the sole active
+  member (`canChange && isSoleMember === true`) can opt in on the web, with
+  fresh verification and a reason for each action. `ownerException` tells
+  whether the exception applies now. A saved choice can still be revoked
+  when `canChange && hasOwnerConsent`, even during suspension. This exception
+  never authorizes an assistant. With the supplier hold enabled, the approver
+  has 120 seconds to withdraw in the app before dispatch.
+- With StockSettingsProtection Preview, send only the fields being changed
+  to `uteamup_stock_update_settings`. Older servers may default omitted fields.
+  Avoid partial writes there.
+
+If an HTTP 401 carries `STEP_UP_REQUIRED`, the proxy returns the challenge
+in JSON-RPC `error.data` without refreshing OAuth or replaying the call.
+The person completes verification in UteamUP. Only the signed-in REST client
+uses the single-use `X-Credential-Step-Up` header. Never put a grant in chat,
+tool arguments or metadata. Ownership uses `tenant-member-admin`. Role and
+client security changes use `tenant-admin`, as do covered billing updates
+and purchases when BillingStepUp is enabled (off by default). BillingCommerce
+tools here are read-only. The proxy does not activate any rollout.
+
 ## Work order readiness
 
 On the full connector at `https://api.uteamup.com/mcp`, follow `tools/list` through
