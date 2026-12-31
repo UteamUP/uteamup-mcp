@@ -13,7 +13,12 @@ describe('read-only stock lots', () => {
     ['UteamupPartSubstitutes', { partGuid: itemGuid, reviewGuid: 'c60fb9c2-c3ce-415c-8914-3075108482ca',
       assetGuid: '22bdb1d0-a83f-4e15-9410-ca8a31abba2a' },
       { requiresIndependentReview: true, hasMore: false, candidates: [
-        { relationship: 'SupersededBy', listedForAssetType: null, reviewedDrawing: null,
+        { relationship: 'SupersededBy', listedForAssetType: null,
+          reviewedDrawing: { documentGuid: 'ec9c6db6-e174-4a9b-82de-9fee5fd39ed0', version: 4, page: 31 },
+          technicalApproval: { reviewGuid: 'af7f4ad7-c52c-4dad-8bb3-b8cc038cd4ff',
+            reviewerName: null, reviewerGuid: null, reviewedAtUtc: '2026-11-04T10:00:00Z',
+            validUntilUtc: '2027-11-04T10:00:00Z',
+            evidence: { documentGuid: 'ec9c6db6-e174-4a9b-82de-9fee5fd39ed0', version: 4, page: 31 } },
           reviewedManual: { documentGuid: '62eb2276-d9d2-4347-955a-ff8b563ef021', version: 3, page: 7 },
           latestRecordedInstallationUtc: '2026-01-01T00:00:00Z' }
       ] }],

@@ -100,8 +100,10 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
   drawing page, a reviewed manual page and a dated installation record.
   Only use a completed manual review explicitly selected for this asset by its
   owner. Report unknowns and any truncation.
-  A technical reviewer still needs to approve the choice. Never place an order,
-  infer approval or claim current installation from this comparison.
+  Only `technicalApproval` records a current human review of this pair for the
+  selected asset. Cite its page, review date, expiry and reviewer when visible.
+  Missing approval is unknown. Installation still requires independent review.
+  Never place an order, approve, withdraw or claim current installation here.
 
 - Identifiers are GUIDs. Search or list first and reuse the returned GUID; never guess one and
   never use integer ids (`id`, `categoryId`, `vendorId` arguments).
