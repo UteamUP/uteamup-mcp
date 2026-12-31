@@ -1,6 +1,6 @@
 ---
 name: uteamup-job-resource-usage
-description: "Reviews and corrects the resources UteamUP work orders used through MCP: tool usage (which tool, by whom, how long, rental rate and cost) and energy or utility consumption per job, with work order lookups and work order number prefixes; also looks up fleet inspection templates and the NFC, QR and barcode tags on locations and checkpoints used on inspection rounds. Use when the user says things like: which tools were used on this job, fix the tool time on work order X, the drill was returned at 15:00 not 17:00, how much electricity did this repair use, correct the energy recorded on the job, what tool rental cost went to jobs this month, which inspection checklist should I use for the van, where does this NFC tag belong, which checkpoints have tags, what does the work order number HVAC-2411-0042 mean."
+description: "Reviews time omitted from a draft service invoice and checks the resources UteamUP work orders used through MCP: tool usage (which tool, by whom, how long, rental rate and cost) and energy or utility consumption per job, with work order lookups and work order number prefixes; also looks up fleet inspection templates and the NFC, QR and barcode tags on locations and checkpoints used on inspection rounds. Use when the user says things like: which tools were used on this job, fix the tool time on work order X, the drill was returned at 15:00 not 17:00, how much electricity did this repair use, correct the energy recorded on the job, what tool rental cost went to jobs this month, which inspection checklist should I use for the van, where does this NFC tag belong, which checkpoints have tags, what does the work order number HVAC-2411-0042 mean."
 license: Proprietary
 compatibility: Requires the UteamUP MCP server (https://api.uteamup.com/mcp or the @uteamup/mcp-server package) and a signed-in UteamUP account.
 metadata:
@@ -26,6 +26,7 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | Tool | Purpose | Key arguments |
 |------|---------|---------------|
 | `uteamup_tenant_get_my_tenants` | Confirm the active company | none |
+| `uteamup_service_billing_missing` | Preview of time exceptions on a draft service billing run | `runGuid` |
 | `uteamup_workorder_search` | Find a work order by title or description words | `searchFilter` |
 | `uteamup_workorder_list` | Find by name, ticket ID or GUID, or by asset | `search`, `assetGuid`, `openOnly`, `page`, `pageSize` |
 | `uteamup_workorder_get` | Read one work order | `workorderGuid` |
@@ -85,6 +86,20 @@ Energy `utilityType` values: `electricity`, `naturalGas`, `water`, `steam`, `com
 11. **Ticket numbers.** `uteamup_workorder_prefix_list` explains the number series (prefix,
     maintenance type, date parts, digits, next number). Listing creates the standard defaults if
     the company has none yet, as the web app does; tell the user if that happened.
+
+### Review a draft service invoice
+
+Use `uteamup_service_billing_missing` with the selected draft run GUID. In the CLI use
+`ut billing missing RUN_GUID`. The ServiceBillingMissing Preview switch is off by default.
+The reader and key need ServiceBilling.View, WorkOrder.View, TimeEntry.View, Asset.View and Warranty.View.
+
+- Give the collection date, period and visible work orders only. A snapshot can go stale.
+- Separate time awaiting approval from time marked non-billable. Both can occur on the same job.
+  A completed job with no time entries needs review even if materials are on the draft.
+- `alreadyOnDraft` means at least one line is present. `warrantyReview` means check the claim
+  or coverage terms first. The report never authorizes billing or provides a price.
+- `WindowTooLarge` and `RecollectionRequired` leave the answer open. Explain that a person
+  must check the sources. Never add charges, recollect, approve or send an invoice from this read.
 
 ## Rules
 
