@@ -12,6 +12,14 @@ describe('read-only warranty and replacement reviews', () => {
       reviewRequired: true, claimDeadlineKnown: false, unpricedCount: 1,
       knownRecordedCosts: [{ currency: 'ISK', amount: 45000 }, { currency: 'EUR', amount: 50 }],
     }],
+    ['UteamupWarrantyEvidence', {
+      warrantyGuid: 'f76d8538-9843-4007-97ec-9656aa60ea9c', failureGuid: '21e6d75b-9541-4274-9ad8-18a17eda20b5',
+    }, {
+      source: { assetGuid, recordedCost: null, failureGuid: '21e6d75b-9541-4274-9ad8-18a17eda20b5' },
+      warranty: { warrantyGuid: 'f76d8538-9843-4007-97ec-9656aa60ea9c' },
+      reviewRequired: true, claimDeadlineKnown: false, submittedByThisRequest: false,
+      keepOriginalPartForReview: true, missingRecords: ['InvoiceNumber', 'RecordedCost'],
+    }],
     ['UteamupAssetRepairReplace', { assetGuid, years: 5 }, {
       comparison: { missingReason: 'MixedCurrencies', replaceScore: null, costRatio: null },
     }],
