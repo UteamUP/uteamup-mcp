@@ -163,6 +163,20 @@ const decision = {
     planGuid: randomUUID(), listGuid: randomUUID(), alreadyLinked: false }],
 };
 
+test('browse older documents on the same asset and preserve all current review references', async () => {
+  const first = { ...list, args: { assetGuid, includeRecentSources: true } };
+  const page = Array.from({ length: 99 }, (_, i) => ({
+    ...offer.sources[0], documentGuid: randomUUID(), name: 'Attachment-' + i,
+  }));
+  const afterDocumentGuid = page[98].documentGuid;
+  const next = { ...list, args: { ...first.args, afterDocumentGuid } };
+  await exchange([
+    [first, { ...offer, sources: [offer.sources[0], ...page], truncated: true,
+      nextAfterDocumentGuid: afterDocumentGuid, recentSources: [sources[1]], recent: [draft] }],
+    [next, { ...offer, sources: [offer.sources[1]], recentSources: [sources[0]], recent: [draft] }],
+  ], [list]);
+}, TEST_TIMEOUT_MS);
+
 test('free read preserves recent drafts and distinguishes readable pages from visual review without Preview', async () => {
   await exchange([
     [list, offer], [read, queued], [review, draft], [list, { ...offer, recent: [draft] }],
