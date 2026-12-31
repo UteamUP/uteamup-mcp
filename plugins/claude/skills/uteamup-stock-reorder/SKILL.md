@@ -34,6 +34,7 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_workorder_search` / `uteamup_workorder_list` | Find the work order GUID | `searchFilter` / `search`, `openOnly`, `page`, `pageSize` |
 | `uteamup_stock_create_reservation` | Hold stock for a work order or project | `stockItemGuid`, `quantity`, `workorderGuid`, `projectGuid`, `unitGuid`, `reservedUntil` |
 | `uteamup_stock_list_reservations` / `uteamup_stock_release_reservation` | See or release holds | `itemGuid`, `workorderGuid`, `projectGuid` / `reservationGuid` |
+| `uteamup_chemical_can_store` | Preview. Check a human storage review for a specific bin | `chemicalGuid`, `binGuid` |
 | `uteamup_stock_lot_pick` | Preview. Show eligible physical lots by expiry, without reserving | `itemGuid` |
 | `uteamup_stock_lot_trace` | Preview. Trace an exact lot number at accessible stock locations | `lotNumber`, optional `itemGuid` |
 | `uteamup_stock_remove` | Issue (take out) stock, optionally against a work order | `stockGuid`, `stockItemGuid`, `quantity`, `reason`, `expectedUpdatedAt`, `idempotencyKey`, `workorderGuid` |
@@ -104,6 +105,9 @@ confirmed lot action in the CLI. Never substitute a generic removal or adjustmen
 lot. Group trace results by item and lot GUID. Identify pending approvals separately and
 describe the limits of historical coverage. An asset linked to a job does not establish that
 the part was installed. Do not infer chemical compatibility from names or proximity.
+Report the recorded storage decision exactly. Stop blocks the placement. Review requires
+supervisor review. Reviewed only reports a match to a current human decision. The tool cannot
+authorize an exception, move material or replace the on-site check.
 
 ## Rules
 
