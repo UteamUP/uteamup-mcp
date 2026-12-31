@@ -203,6 +203,17 @@ test('correct only the requested field then submit the new revision for a human,
   ]);
 }, TEST_TIMEOUT_MS);
 
+test('a direct draft receipt can identify private history as Preview without reading any events', async () => {
+  await exchange([[receipt, {
+    ...decision, hasKnowledgeHistory: true, knowledgeHistoryMaturity: 'Preview',
+    items: [{ proposalGuid, source, kind: 'knowledge', operation: 'draft', recordGuid: randomUUID(), alreadyLinked: false }],
+  }]]);
+}, TEST_TIMEOUT_MS);
+
+test('a receipt reserved for the signed-in reviewer is not retried', async () => {
+  await exchange([[receipt, { error: -32602, message: 'Access denied' }]]);
+}, TEST_TIMEOUT_MS);
+
 test('read human receipts and retain original evidence after undo of an existing part link', async () => {
   const otherReview = randomUUID();
   await exchange([
