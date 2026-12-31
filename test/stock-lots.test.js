@@ -8,6 +8,8 @@ describe('read-only stock lots', () => {
   afterEach(() => nock.cleanAll());
   const itemGuid = '50dfc5e6-47c7-4174-9274-314f696bb441';
   test.each([
+    ['UteamupPartMergePreview', { keepGuid: itemGuid, duplicateGuid: '22bdb1d0-a83f-4e15-9410-ca8a31abba2a' },
+      { maturity: 'Preview', blockers: ['StockRecord'], preservesHistory: true, movesStock: false, canConfirm: false }],
     ['UteamupPartSubstitutes', { partGuid: itemGuid, reviewGuid: 'c60fb9c2-c3ce-415c-8914-3075108482ca',
       assetGuid: '22bdb1d0-a83f-4e15-9410-ca8a31abba2a' },
       { requiresIndependentReview: true, hasMore: false, candidates: [

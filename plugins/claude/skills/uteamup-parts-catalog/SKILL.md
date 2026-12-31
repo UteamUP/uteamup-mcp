@@ -29,6 +29,7 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_part_get_stock_levels` | Stock per location (read only) | `partGuid` |
 | `uteamup_part_create` | New part | `name`, `description`, `partNumber`, `manufacturer`, `modelNumber`, `sku`, `unitOfMeasure`, `value`, `currencyGuid`, `vendorGuid`, `categoryGuid`, `weightKg`, `notes` |
 | `uteamup_part_update` | Change part fields (omitted fields stay) | `partGuid` + the fields to change |
+| `uteamup_part_merge_preview` | Preview two selected cards and report blockers. Ask which to keep. No receipt, stock transfer or write | `keepGuid`, `duplicateGuid` |
 | `uteamup_part_substitutes` | Preview explicit alternatives and successors. Optional evidence for one asset | `partGuid`, optional `assetGuid` and `reviewGuid` |
 | `uteamup_part_list_cross_references` | OEM, alternate and superseded numbers | `partGuid` |
 | `uteamup_part_add_cross_reference` | Add a number | `partGuid`, `referenceType` (OEM, Alternate, Supersedes, SupersededBy, Competitor, Custom), `referenceNumber`, `manufacturer`, `relatedPartGuid`, `notes` |
