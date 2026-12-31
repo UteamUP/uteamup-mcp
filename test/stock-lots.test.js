@@ -11,7 +11,10 @@ describe('read-only stock lots', () => {
     ['UteamupChemicalCanStore', { chemicalGuid: itemGuid, binGuid: '22bdb1d0-a83f-4e15-9410-ca8a31abba2a' },
       { decision: 'Review', reason: 'UnverifiedSheetOrContents', reviewGuid: null }],
     ['UteamupStockLotTrace', { lotNumber: 'B-2/+ 21', itemGuid },
-      { completeHistory: false, movements: [{ status: 'PendingApproval', relatedAssetGuids: [] }] }],
+      { completeHistory: false, movements: [{ status: 'PendingApproval', relatedAssetGuids: [] }],
+        recallPlan: { reviewOnly: true, verifyPhysicalRecords: true, multipleStockItems: false,
+          steps: [{ stockItemGuid: itemGuid, reviewAction: 'ReviewHold', linkedIssues: 0,
+            possibleAssets: [], reviewPendingTransactions: ['22bdb1d0-a83f-4e15-9410-ca8a31abba2a'] }] } }],
     ['UteamupStockLotPick', { itemGuid },
       { firstEligibleLot: null, lots: [{ blockedReason: 'Expired' }, { blockedReason: 'Quarantined' }] }],
   ])('%s retains unconfirmed and blocked rows', async (tool, args, data) => {
