@@ -290,8 +290,7 @@ the `runGuid` returned by the server.
 }
 ```
 
-Choose exactly one scope. A `week` alone checks the existing week. Only a week
-takes a `runGuid`. A publication `draftGuid` cannot substitute for it. For one job
+Choose exactly one scope. A `week` alone checks the newest open `ScheduleDraft` for that week (or live assignments if none). Only a `week` takes `runGuid` or `draftGuid` (never both). For one job
 use `workorderGuid` from work order search. For a maintenance plan use `planGuid`
 from the asset's plan list. Use public GUIDs and ask about ambiguous results.
 

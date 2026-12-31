@@ -23,7 +23,7 @@ const call = (id, args, tool = name) => ({
 });
 const clean = {
   status: 'clean', version: 'v2', shadow: true, checkedCount: 1, findings: [],
-  preview: [{ action: 'assign', workorderGuid }]
+  preview: [{ action: 'assignWork', workorderGuid }], waivers: []
 };
 const incomplete = {
   status: 'incomplete', version: 'v1', shadow: true, checkedCount: 1,
@@ -65,14 +65,17 @@ describe('Shadow planning through the stdio MCP proxy', () => {
     const guid = { type: 'string', format: 'uuid' };
     const tool = {
       name, inputSchema: { type: 'object', properties: {
-        week: { type: 'string' }, runGuid: guid, workorderGuid: guid, planGuid: guid
+        week: { type: 'string' }, runGuid: guid, draftGuid: guid, workorderGuid: guid, planGuid: guid
       } }
     };
     const blocked = {
       ...clean, status: 'blocked', version: 'v3', preview: [],
       findings: [{ code: 'PC001', action: 'sourceStock', workorderGuid }]
     };
-    const waived = { ...blocked, status: 'waived', version: 'v4' };
+    const waived = {
+      ...blocked, status: 'waived', version: 'v4',
+      waivers: [{ code: 'PC001', workorderGuid, approvedByName: 'Planner', approvedAtUtc: '2026-12-31T12:00:00Z' }]
+    };
     await exchange([
       { request: list(1), body: { jsonrpc: '2.0', id: 1, result: { tools: [tool] } } },
       { request: call(2, { week }), body: successReply(blocked, 2).body },
@@ -115,7 +118,9 @@ describe('Shadow planning through the stdio MCP proxy', () => {
       { request: call(4, { planGuid }), status: 403, body: errorReply(-32003, 'Forbidden', 4).body },
       { request: call(5, { workorderGuid }), body: { jsonrpc: '2.0', id: 5, result: denial } },
       { request: call(6, { week: '2027-W53' }), body: errorReply(-32602, 'Invalid ISO week', 6).body },
-      { request: call(7, {}), body: errorReply(-32602, 'Missing scope', 7).body }
+      { request: call(7, {}), body: errorReply(-32602, 'Missing scope', 7).body },
+      { request: call(8, { week, runGuid, draftGuid: randomUUID() }), body: errorReply(-32602, 'Choose runGuid or draftGuid', 8).body },
+      { request: call(9, draft), status: 409, body: errorReply(-32602, 'Expired run or draft', 9).body }
     ]);
   }, TEST_TIMEOUT_MS);
 
