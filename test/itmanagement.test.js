@@ -16,6 +16,18 @@ describe('IT Management MCP tools', () => {
   const ASSET_GUID = '22222222-2222-4222-8222-222222222222';
   const SUBSCRIPTION_GUID = '33333333-3333-4333-8333-333333333333';
   const RULE_GUID = '99999999-9999-4999-8999-999999999999';
+  const AGENT_GUID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const DRAFT_GUID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const COMMAND_DRAFT = {
+    key: 'restart-spooler',
+    name: 'Restart the print queue',
+    runtime: 'powershell',
+    runAs: 'limited',
+    timeoutSeconds: 30,
+    maxOutputBytes: 4096,
+    parameters: [{ name: 'service', kind: 'choice', choices: ['Spooler'] }],
+    script: 'Restart-Service -Name $service',
+  };
   const call = (name, args, reply) => callTool(BASE_URL, ACCESS_TOKEN, name, args, reply);
   const parse = (response) => JSON.parse(response.body.result.content[0].text);
 
@@ -292,6 +304,40 @@ describe('IT Management MCP tools', () => {
     }
   });
 
+  test('servers, commands, drafts and access forward their arguments verbatim', async () => {
+    for (const [name, args, answer] of [
+      ['UteamupITManagementAgentsList', { page: 2, pageSize: 25 }, { items: [{ agentGuid: AGENT_GUID, name: 'SQL-01', state: 'active' }], totalCount: 26, canIssue: false }],
+      ['UteamupITManagementCommandsList', { agentGuid: AGENT_GUID }, { agentGuid: AGENT_GUID, blocked: false, commands: [{ key: 'restart-spooler', status: 'approved', canApprove: false }], canBlock: false }],
+      ['UteamupITManagementCommandDraftsList', { archived: true, page: 1, pageSize: 50 }, { items: [{ draftGuid: DRAFT_GUID, key: 'restart-spooler', version: 1 }], totalCount: 1, canWrite: false }],
+      ['UteamupITManagementCommandDraftGet', { draftGuid: DRAFT_GUID }, { draft: { draftGuid: DRAFT_GUID, key: 'restart-spooler', version: 1 }, nextVersion: 2, approverNames: [] }],
+      ['UteamupITManagementAccessList', { search: 'anna', page: 1, pageSize: 50 }, { items: [{ userGuid: ALERT_GUID, name: 'Anna', role: 'itTechnician', mayCommand: false }], totalCount: 1 }],
+    ]) {
+      const response = await callTool(BASE_URL, ACCESS_TOKEN, name, args, successReply(answer), args);
+      expect(parse(response)).toEqual(answer);
+    }
+  });
+
+  test('a draft of a command is sent as written and comes back marked as written by an assistant', async () => {
+    const args = { draft: COMMAND_DRAFT };
+    const response = await callTool(BASE_URL, ACCESS_TOKEN, 'UteamupITManagementCommandDraftCreate', args, successReply({
+      draftGuid: DRAFT_GUID, key: 'restart-spooler', version: 1, writtenBy: 'assistant', waitingServers: 0,
+    }), args);
+    const draft = parse(response);
+    expect(draft.draftGuid).toMatch(GUID);
+    expect(draft.writtenBy).toBe('assistant');
+  });
+
+  test.each([
+    ['an API key that writes a draft', 'UteamupITManagementCommandDraftCreate', { draft: COMMAND_DRAFT }, 'An API key can only read drafts. A person writes one in /it-management/commands.'],
+    ['ITManagement.All without the right to commands', 'UteamupITManagementCommandsList', { agentGuid: AGENT_GUID }, 'Permission denied: ITCommand.View required.'],
+    ['a server of another company', 'UteamupITManagementCommandsList', { agentGuid: ASSET_GUID }, 'IT command access denied.'],
+    ['a reader who may not see who has access', 'UteamupITManagementAccessList', {}, 'Permission denied: ITManagement.Access.Manage required.'],
+  ])('the refusal of %s reaches the client unchanged', async (_who, name, args, message) => {
+    const response = await callTool(BASE_URL, ACCESS_TOKEN, name, args, errorReply(-32603, message), args);
+    expect(response.body.error.message).toBe(message);
+    expect(response.body.result).toBeUndefined();
+  });
+
   test('preserves backend JSON-RPC errors', async () => {
     const response = await call('UteamupITManagementDashboard', {}, errorReply(-32603, 'Feature not enabled: IT Management Preview access is required.'));
     expect(response.body.error.message).toContain('IT Management');
@@ -318,6 +364,12 @@ describe('IT Management MCP tools', () => {
     { name: 'UteamupITManagementServiceMapSummary', args: { windowHours: 24 } },
     { name: 'UteamupITManagementFlowsSummary', args: { window: '24h' } },
     { name: 'UteamupITManagementActivityLog', args: { failedOnly: true, limit: 50 } },
+    { name: 'UteamupITManagementAgentsList', args: { page: 1, pageSize: 50 } },
+    { name: 'UteamupITManagementCommandsList', args: { agentGuid: AGENT_GUID } },
+    { name: 'UteamupITManagementCommandDraftsList', args: { archived: false, page: 1, pageSize: 50 } },
+    { name: 'UteamupITManagementCommandDraftGet', args: { draftGuid: DRAFT_GUID } },
+    { name: 'UteamupITManagementCommandDraftCreate', args: { draft: COMMAND_DRAFT } },
+    { name: 'UteamupITManagementAccessList', args: { search: 'anna', page: 1, pageSize: 50 } },
   ];
   describeJsonRpcCompliance(call, tools);
   describe401Unauthorized(BASE_URL, tools);
