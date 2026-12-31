@@ -37,7 +37,8 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_workorder_template_list` | Find a template by name | `nameFilter`, `isActive` |
 | `uteamup_workorder_template_get` | Template detail (checklists, parts, defaults) | `templateGuid` |
 | `uteamup_workorder_bulk_preview` | Preview moving the start day of selected orders (Enterprise Preview) | `targetDate` with `workorderGuids` or `sourceDate`, optional `locationGuid` and `tagGuid` on a day |
-| `uteamup_workorder_list_preview` | Checklists a new work order will inherit | `assetGuids`, `maintenanceType` |
+| `uteamup_workorder_list_preview` | Inherited lists and optional time comparison (Preview) | `assetGuids`, `maintenanceType`, optional `planItemGuid` |
+| `uteamup_workorder_time_get` | Compare current list estimates to earlier work times (Preview) | `workorderGuid` |
 | `uteamup_workorder_create` | Create the work order | `title`, `description`, `startUtc`, `dueUtc`, `idempotencyKey`, `priority`, `assetGuid`, `primaryAssigneeGuid`, `isEmergency`, `locationGuid`, `projectGuid`, `codeCatalogEntryGuid` |
 | `uteamup_workorder_template_create_from_template_by_guid` | Create an open work order from a template | `templateGuid`, `overrides` |
 | `uteamup_workorder_classify` | Set the EN 13306 maintenance type | `workorderGuid`, `maintenanceType` |
@@ -81,7 +82,9 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
    user says it is an emergency; otherwise leave it out.
 6. **Consider a template.** `uteamup_workorder_template_get_active` or
    `uteamup_workorder_template_list` with `nameFilter`. If one fits, read it with
-   `uteamup_workorder_template_get`. Optionally call `uteamup_workorder_list_preview` with
+   `uteamup_workorder_template_get`. Time comparison requires WorkorderTimeComparison
+   Preview. Distinguish list estimates from recorded work. Never treat a missing
+   duration as zero or reconstruct withheld figures. Optionally call `uteamup_workorder_list_preview` with
    `assetGuids` and `maintenanceType` to see which checklists will attach automatically.
    For work against a KKS/industry designation, search `uteamup_codecatalog_search` with
    the code as text and confirm the matching hierarchy and name. Use its `guid` as
