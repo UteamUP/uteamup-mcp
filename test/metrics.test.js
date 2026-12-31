@@ -28,16 +28,18 @@ describe('Metrics Tracking', () => {
       expect(elapsed).toBe(100);
     });
 
-    test('should return different times for different timers', async () => {
+    test('should return different times for different timers', () => {
+      jest.useFakeTimers();
       const stopTimer1 = startTimer('timer1');
-      await new Promise(resolve => setTimeout(resolve, 50));
+      jest.advanceTimersByTime(50);
       const elapsed1 = stopTimer1();
 
       const stopTimer2 = startTimer('timer2');
-      await new Promise(resolve => setTimeout(resolve, 100));
+      jest.advanceTimersByTime(100);
       const elapsed2 = stopTimer2();
+      jest.useRealTimers();
 
-      expect(elapsed2).toBeGreaterThan(elapsed1);
+      expect([elapsed1, elapsed2]).toEqual([50, 100]);
     });
   });
 
