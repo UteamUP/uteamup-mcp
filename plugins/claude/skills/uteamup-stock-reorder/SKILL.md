@@ -68,7 +68,11 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 
 For a lot trace, group `recallPlan.steps` by physical lot and stock item. Confirm the
 item identity when numbers coincide. Separate pending requests from historical
-issues. Verify physical records and review possible destinations with the operator.
+issues. Each entry in `transfers` connects two visible lots. Exclude transferred
+units from usage totals. A missing link can reflect restricted access or a filter.
+Only a signed-in person can use `stock transfer-lot` after reviewing both locations
+and the current lot. Never use an ordinary transfer to work around a lot review.
+Verify physical records and review possible destinations with the operator.
 A work order link is insufficient evidence of installation. The review cannot
 quarantine, dispose of, notify or recall anything.
 

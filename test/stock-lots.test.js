@@ -24,9 +24,16 @@ describe('read-only stock lots', () => {
         recallPlan: { reviewOnly: true, verifyPhysicalRecords: true, multipleStockItems: false,
           steps: [{ stockItemGuid: itemGuid, reviewAction: 'ReviewHold', linkedIssues: 0,
             possibleAssets: [], reviewPendingTransactions: ['22bdb1d0-a83f-4e15-9410-ca8a31abba2a'] }] } }],
+    ['UteamupStockLotTrace', { lotNumber: 'B-221' },
+      { completeHistory: false, movements: [], transfers: [{
+        sourceLotGuid: '22bdb1d0-a83f-4e15-9410-ca8a31abba2a',
+        destinationLotGuid: 'c60fb9c2-c3ce-415c-8914-3075108482ca',
+        transferGroupGuid: '62eb2276-d9d2-4347-955a-ff8b563ef021', quantity: 4,
+        timestamp: '2026-12-31T21:32:14Z'
+      }], recallPlan: { reviewOnly: true, steps: [{ linkedIssues: 0 }, { linkedIssues: 0 }] } }],
     ['UteamupStockLotPick', { itemGuid },
       { firstEligibleLot: null, lots: [{ blockedReason: 'Expired' }, { blockedReason: 'Quarantined' }] }],
-  ])('%s retains unconfirmed and blocked rows', async (tool, args, data) => {
+  ])('%s preserves lot transfers, pending actions and blocked rows', async (tool, args, data) => {
     const result = { maturity: 'Preview', ...data };
     const response = await callMcpTool('https://api.test.com', 'test-token', tool, args, successReply(result), args);
     expect(JSON.parse(response.body.result.content[0].text)).toEqual(result);
