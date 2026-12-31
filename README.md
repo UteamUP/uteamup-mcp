@@ -364,6 +364,17 @@ npm install -g @uteamup/mcp-server
 
 ---
 
+## Last reported mobile work order counts (Preview)
+
+When `uteamup_workorder_queues` is available and the caller wants their
+own queue counts, call it once with an empty object. No work content,
+device identity or cross-user selector is needed. Each item describes
+one login at `observedAtUtc` and expires 24 hours after `receivedAtUtc`.
+List counts separately because the same work order can occur in multiple
+logins. Failed and conflicting changes are included in `changes`.
+An empty list means unknown. A zero refers to the observation time only.
+The tool cannot trigger a sync, retry edits or establish live presence.
+
 ## Work order clip observations (Preview)
 
 If `uteamup_workorder_clips` is listed, pass a `workorderGuid`, an
