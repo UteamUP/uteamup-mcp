@@ -36,6 +36,7 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_workorder_template_get_active` | Active templates that may fit the job | `page`, `pageSize` |
 | `uteamup_workorder_template_list` | Find a template by name | `nameFilter`, `isActive` |
 | `uteamup_workorder_template_get` | Template detail (checklists, parts, defaults) | `templateGuid` |
+| `uteamup_workorder_bulk_preview` | Preview moving the start day of selected orders (Enterprise Preview) | `workorderGuids`, `targetDate` |
 | `uteamup_workorder_list_preview` | Checklists a new work order will inherit | `assetGuids`, `maintenanceType` |
 | `uteamup_workorder_create` | Create the work order | `title`, `description`, `startUtc`, `dueUtc`, `idempotencyKey`, `priority`, `assetGuid`, `primaryAssigneeGuid`, `isEmergency`, `locationGuid`, `projectGuid`, `codeCatalogEntryGuid` |
 | `uteamup_workorder_template_create_from_template_by_guid` | Create an open work order from a template | `templateGuid`, `overrides` |
@@ -128,6 +129,13 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
     and anything that was not done.
 
 ## Rules
+
+For a request to move work, agree the exact selection and company-local date first.
+Use `uteamup_workorder_bulk_preview` with 1–250 distinct GUIDs and a YYYY-MM-DD date.
+Report each old and proposed start, unchanged deadline, skipped reason and affected assignee count.
+A missing permission, hidden order or timeline review is a reason to stop on that order.
+MCP cannot commit this batch. A signed-in person can review it in `ut workorder bulk preview`
+and confirm the exact receipt there. Never substitute a loop of single updates.
 
 - Identifiers are GUIDs. Search or list first and reuse returned GUIDs. Never guess a GUID and
   never use integer ids (`uteamup_checklist_get` and `uteamup_checklist_add_item` take legacy
