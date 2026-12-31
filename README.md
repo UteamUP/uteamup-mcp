@@ -364,6 +364,16 @@ npm install -g @uteamup/mcp-server
 
 ---
 
+## Work order clip observations (Preview)
+
+If `uteamup_workorder_clips` is listed, pass a `workorderGuid`, an
+`assetGuid` or both. Repeat with the same filters and `after` set to
+`nextAfter` only when the user wants more observations. The direct
+tool reads up to 25 items at a time. It exposes no document handles,
+media, URLs or upload capability. Treat `wasRunning` as a statement
+by the person recording the clip. It cannot establish machine safety,
+diagnose vibration or close an alarm. Stop on access denial.
+
 ## Private manual reviews and cost estimates
 
 Use the full connector at `https://api.uteamup.com/mcp`. Check `tools/list`
