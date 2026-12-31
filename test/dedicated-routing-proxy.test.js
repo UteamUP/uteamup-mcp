@@ -11,6 +11,11 @@
 
 const path = require('path');
 const { spawn } = require('child_process');
+const nock = require('nock');
+const { callMcpTool, successReply, errorReply } = require('./helpers/mcp-test-helpers');
+const {
+  describeJsonRpcCompliance, describe401Unauthorized, describe503ServiceUnavailable
+} = require('./helpers/mcp-error-tests');
 
 const proxyPath = path.resolve(__dirname, '..', 'index.js');
 const BASE = 'https://api.test.com';
@@ -42,11 +47,11 @@ const disabledEntry = { tenantGuid: TENANT_GUID, isDedicatedApiEnabled: false };
  * nock scopes are defined in the child; `nock.disableNetConnect()` makes any
  * unmocked call fail.
  */
-function runProxy({ backend, requests, closeAfter = requests.length, sequential = false, env = {} }) {
+function runProxy({ baseUrl = BASE, backend, requests, closeAfter = requests.length, sequential = false, env = {} }) {
   const bootstrap = [
     'const nock = require("nock");',
     'nock.disableNetConnect();',
-    `const BASE = ${JSON.stringify(BASE)};`,
+    `const BASE = ${JSON.stringify(baseUrl)};`,
     `const DEDICATED = ${JSON.stringify(DEDICATED)};`,
     `const DEDICATED2 = ${JSON.stringify(DEDICATED2)};`,
     'function oauth(origin, token, mcpPath = "/mcp") {',
@@ -69,7 +74,7 @@ function runProxy({ backend, requests, closeAfter = requests.length, sequential 
         ...process.env,
         UTEAMUP_API_KEY: '12345678901234567890123456789012',
         UTEAMUP_SECRET: '1234567890123456789012345678901234567890123456789012345678901234',
-        UTEAMUP_API_BASE_URL: BASE,
+        UTEAMUP_API_BASE_URL: baseUrl,
         UTEAMUP_LOG_LEVEL: 'ERROR',
         UTEAMUP_MAX_RETRIES: '0',
         UTEAMUP_TOKEN_CACHE_DIR: '',
@@ -478,4 +483,129 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     expect(result.responses).toEqual([success(1)]);
     expect(result.pending).toEqual([]);
   }, TEST_TIMEOUT_MS);
+});
+
+describe('tenant export requests and status through the stdio proxy', () => {
+  const baseUrl = 'https://api.uteamup.com';
+  const backupGuid = '50e28386-6768-4f2d-9a24-16022233c998';
+  const start = { name: 'uteamup_backup_export', args: {} };
+  const poll = { name: 'uteamup_backup_status', args: { backupGuid } };
+  const tools = [start, poll];
+  const request = ({ name, args }, id) => ({
+    jsonrpc: '2.0', method: 'tools/call', params: { name, arguments: args }, id
+  });
+  const initial = { backupGuid, backupStatus: 'InProgress', totalEntityCount: 0, isEncrypted: true };
+  const bootstrap = [
+    'oauth(BASE, "original");',
+    `directory(${JSON.stringify(disabledEntry)});`,
+    'const api = nock(BASE).matchHeader("authorization", "Bearer original");',
+    'const { isDeepStrictEqual } = require("node:util");',
+    'nock.emitter.on("no match", () => process.stderr.write("Unexpected HTTP request\\n"));'
+  ];
+  const run = async (requests, fixtures) => {
+    const result = await runProxy({
+      baseUrl, requests, sequential: true, env: { UTEAMUP_AUTO_BUG_ENABLED: 'false', UTEAMUP_MAX_RETRIES: '2' },
+      backend: [...bootstrap, ...fixtures].join('\n')
+    });
+    expect(result.status).toBe(0);
+    expect(result.pending).toEqual([]);
+    expect(result.stderr).not.toContain('Unexpected HTTP request');
+    return result.responses;
+  };
+  // Match the whole envelope, including the empty start arguments and GUID-only poll.
+  const roundTrip = async (requests, replies) => {
+    const fixtures = requests.map((req, i) =>
+      `api.post("/mcp", body => isDeepStrictEqual(body, ${JSON.stringify(req)})).reply(200, ${JSON.stringify(replies[i])});`);
+    expect(await run(requests, fixtures)).toEqual(replies);
+  };
+
+  test.each([
+    ['Completed', { assets: 3, workOrders: 0 }, 3],
+    ['Completed', {}, 0],
+    ['Failed', {}, 0]
+  ])('passes the request and %s status with counts %j unchanged', async (backupStatus, entityCounts, totalEntityCount) => {
+    const requests = [request(start, 1), request(poll, 2)];
+    const replies = [
+      successReply(initial, 1).body,
+      successReply({ ...initial, backupStatus, entityCounts, totalEntityCount }, 2).body
+    ];
+    await roundTrip(requests, replies);
+  }, TEST_TIMEOUT_MS);
+
+  test.each(tools)('$name preserves a backend denial without returning an earlier result', async tool => {
+    const requests = [request(start, 1), request(tool, 2)];
+    const replies = [successReply(initial, 1).body, errorReply(-32603, 'Access denied', 2).body];
+    await roundTrip(requests, replies);
+  }, TEST_TIMEOUT_MS);
+
+  test('a refreshed credential for the same tenant can read status', async () => {
+    const req = request(poll, 1);
+    const reply = successReply(initial, 1).body;
+    const responses = await run([req], [
+      `api.post("/mcp", body => isDeepStrictEqual(body, ${JSON.stringify(req)})).reply(401, "");`,
+      'oauth(BASE, "replacement");',
+      `directory(${JSON.stringify(disabledEntry)});`,
+      'nock(BASE).matchHeader("authorization", "Bearer replacement")' +
+        `.post("/mcp", body => isDeepStrictEqual(body, ${JSON.stringify(req)})).reply(200, ${JSON.stringify(reply)});`
+    ]);
+    expect(responses).toEqual([reply]);
+  }, TEST_TIMEOUT_MS);
+
+  test.each([undefined, 'invalid', '00000000-0000-0000-0000-000000000000'])(
+    'rejects an unusable tenant binding (%s) before requesting an export', async tenantGuid => {
+      const result = await runProxy({
+        baseUrl, requests: [request(start, 1)], env: { UTEAMUP_AUTO_BUG_ENABLED: 'false' },
+        backend: `oauth(BASE, "original"); directory(${JSON.stringify({ tenantGuid })});`
+      });
+      expect(result.pending).toEqual([]);
+      expect(result.responses[0].error.message).toMatch(/Tenant context missing/);
+    }, TEST_TIMEOUT_MS);
+
+  test('an ambiguous 503 does not start a second export', async () => {
+    const req = request(start, 1);
+    const responses = await run([req], [
+      `api.post("/mcp", body => isDeepStrictEqual(body, ${JSON.stringify(req)})).reply(503, "");`
+    ]);
+    expect(responses[0].error.message).toContain('503');
+  }, TEST_TIMEOUT_MS);
+
+  test.each(tools)('$name is never replayed under another tenant on the same origin', async tool => {
+    const req = request(tool, 1);
+    const responses = await run([req], [
+      `api.post("/mcp", body => isDeepStrictEqual(body, ${JSON.stringify(req)})).reply(401, "");`,
+      'oauth(BASE, "replacement");',
+      'directory({ tenantGuid: "d1211bc2-b6b5-431d-b249-56cd9221d9cf", isDedicatedApiEnabled: false });'
+    ]);
+    expect(responses).toEqual([{
+      jsonrpc: '2.0', id: 1, error: { code: -32603, message: expect.stringMatching(/original tenant/) }
+    }]);
+  }, TEST_TIMEOUT_MS);
+
+  test('two dedicated 401s cannot move an export to another tenant after the cache resets', async () => {
+    const req = request(start, 1);
+    const result = await runProxy({
+      baseUrl, requests: [req], env: { UTEAMUP_AUTO_BUG_ENABLED: 'false' },
+      backend: [
+        'oauth(BASE, "original");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
+        'oauth(DEDICATED, "dedicated");',
+        'oauth(DEDICATED, "renewed");',
+        `directory(${JSON.stringify(enabledEntry(DEDICATED))});`,
+        `nock(DEDICATED).post("/mcp", ${JSON.stringify(req)}).twice().reply(401, "");`,
+        'oauth(BASE, "replacement");',
+        'directory({ tenantGuid: "d1211bc2-b6b5-431d-b249-56cd9221d9cf", isDedicatedApiEnabled: false });',
+        'nock.emitter.on("no match", () => process.stderr.write("Unexpected HTTP request\\n"));'
+      ].join('\n')
+    });
+    expect(result.pending).toEqual([]);
+    expect(result.stderr).not.toContain('Unexpected HTTP request');
+    expect(result.responses[0].error.message).toContain('dedicated API endpoint');
+  }, TEST_TIMEOUT_MS);
+
+  beforeAll(() => nock.disableNetConnect());
+  afterEach(() => nock.cleanAll());
+  afterAll(() => nock.enableNetConnect());
+  describeJsonRpcCompliance((name, args, reply) => callMcpTool(baseUrl, 'fixture', name, args, reply, args), tools);
+  describe401Unauthorized(baseUrl, tools);
+  describe503ServiceUnavailable(baseUrl, tools);
 });

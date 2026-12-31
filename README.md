@@ -296,6 +296,27 @@ Article details and linked results (`uteamup_knowledge_article_get_linked`)
 can report `mayBeOutdated`. Flag stale evidence without generating anything.
 Missing freshness data means freshness is unknown. Reads never initiate AI work.
 
+### Request a tenant export and check its status
+
+When the connected server lists both tools, use the following calls in the same
+company and user session.
+
+| Tool | Arguments | Required permission |
+| --- | --- | --- |
+| `uteamup_backup_export` | `{}` | `Backup.Create` |
+| `uteamup_backup_status` | `{"backupGuid":"<GUID from the request>"}` | `Backup.View` |
+
+Keep the returned `backupGuid` and poll status while `backupStatus` is
+`InProgress`. Stop on `Completed` or `Failed`. Check `isEncrypted`,
+`totalEntityCount` and `entityCounts` for the completed export. A zero count
+means the export included that entity type and found no rows.
+
+The backend checks the current tenant, caller and permissions. If the tenant
+changes or access is denied, stop polling and confirm the active company.
+If a request times out, check backup history in the web app before starting
+another export. Only a person with `Backup.Download` can download the file
+in the web app. These tools provide no file, download link or approval action.
+
 ## Installation
 
 No installation needed! Use `npx` to run directly:
