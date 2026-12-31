@@ -48,6 +48,8 @@
     "lint": "node scripts/serial-run.mjs -- eslint index.js lib/ test/ scripts/*.mjs",
     "format": "prettier --write \"**/*.{js,json,md}\"",
     "sync-skills": "node scripts/sync-skills.js",
+    "sbom": "node scripts/release-sbom.mjs",
+    "prepack": "npm run sbom",
     "prepublishOnly": "npm test"
   },
   "dependencies": {
@@ -73,6 +75,7 @@
     "lib/",
     "assets/",
     "server.json",
+    "sbom-mcp.cdx.json",
     "openapi-actions.json",
     "README.md",
     "LICENSE",
