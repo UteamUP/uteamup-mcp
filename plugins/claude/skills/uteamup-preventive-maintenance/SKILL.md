@@ -73,6 +73,12 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 3. **What exists.** `uteamup_asset_maintenance_plan_list` for the asset, and
    `uteamup_workorder_template_list` with `nameFilter` for a matching job. Extend an existing plan
    or template instead of creating a duplicate.
+   In WorkerTemplatePicker Preview, use `workerPicker: true` for the active general library.
+   This needs both the usual tool permission and `WorkOrderTemplate.View`. With this option
+   `nameFilter` finds up to 12 words (100 characters) across names, descriptions, notes,
+   teams, categories and locations. Omit `projectGuid`. Check the response for `workerPicker: true`.
+   A missing marker or denied request means this search is unavailable. Read `totalItems`
+   and `totalPages` before reporting counts or deciding that no match exists.
 4. **The job (template).** If no template fits, draft one for `uteamup_workorder_template_create`:
    `name`, `description`, `maintenanceType` (10 = PreventivePredetermined, 11 =
    PreventiveConditionBased, 12 = PreventiveScheduled), `estimatedDuration` (`"hh:mm:ss"`),
