@@ -185,6 +185,19 @@ test('free read preserves recent drafts and distinguishes readable pages from vi
   ]);
 }, TEST_TIMEOUT_MS);
 
+test('a protected step gives a line number only, never a correction or a new read', async () => {
+  const held = { ...task, flags: [...task.flags, 'omittedInstruction'],
+    maintenance: { ...task.maintenance, omittedInstructionLine: 6 } };
+  await exchange([
+    [proposals, { ...selection, items: [held] }],
+    [excerpt, {
+      reviewGuid, proposalGuid, revision: 3, documentName: 'Pump.pdf', source,
+      lines: [{ line: 6, text: null, restricted: true }],
+      moreBefore: true, moreAfter: false, visualReviewRequired: true,
+    }],
+  ]);
+}, TEST_TIMEOUT_MS);
+
 test('an incomplete procedure preserves its separate page reference and restricted line', async () => {
   const edge = { ...source, page: 5, line: 31, endLine: 31 };
   const held = { ...task, flags: [...task.flags, 'checkPageBreak'],
