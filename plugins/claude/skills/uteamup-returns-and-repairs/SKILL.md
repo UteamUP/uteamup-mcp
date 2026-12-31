@@ -39,6 +39,9 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_stock_list_units` / `uteamup_stock_lookup_unit` | Serialized unit GUIDs | `itemGuid`, `serial` / `serial` |
 | `uteamup_vendor_search` / `uteamup_customer_search` | Vendor or customer GUID | `nameFilter` |
 | `uteamup_document_upload_with_content` | Upload photos or shipping papers as evidence | `fileName`, `fileContentBase64`, `contentType` |
+| `uteamup_warranty_find_money` | Preview. Check whether recorded repairs fall within coverage periods | `months` (1–60), optional `assetGuid` |
+| `uteamup_asset_repair_replace` | Preview. Compare recorded repairs with a replacement estimate | `assetGuid`, `years` (1–10) |
+| `uteamup_asset_replacement_budget` | Preview. List approved replacement budgets by currency and year | `years` (1–5) |
 | `uteamup_warranty_list` | Page warranties, title filter | `page`, `pageSize`, `titleFilter`, `sortBy`, `sortOrder` |
 | `uteamup_warranty_list_for_entity` | Warranties on an asset, tool, part or chemical | `entityType`, `entityGuid` |
 | `uteamup_warranty_get_expiring` / `uteamup_warranty_get_expired` | Warranties ending soon / ended | `days` (default 90) / none |
@@ -53,6 +56,15 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 Every return-case transition `model` carries `idempotencyKey` (new GUID), `expectedUpdatedAt`
 (the case's current `updatedAt`, UTC), `reason`, and `evidenceDocumentGuids` (use `[]` when there
 is none), plus the step-specific fields above.
+
+## Review repair costs (Preview)
+
+Only offer these reads when WarrantyRecovery is available. Show the review period and cite
+the failure, warranty or plan GUIDs. Each job can have several matching warranties. Use the
+recorded totals once per job and currency. Payment, coverage terms, exclusions and filing
+deadlines require separate evidence. Never promise reimbursement or use the coverage end
+as a claim deadline. Keep unpriced items visible. Withhold advice when the comparison has a
+missing reason. Treat a missing budget as unknown. These reads never create or send claims.
 
 ## Return lifecycle
 

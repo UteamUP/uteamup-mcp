@@ -1,0 +1,27 @@
+'use strict';
+const nock = require('nock');
+const { callMcpTool, successReply } = require('./helpers/mcp-test-helpers');
+
+describe('read-only warranty and replacement reviews', () => {
+  beforeAll(() => nock.disableNetConnect());
+  afterAll(() => nock.enableNetConnect());
+  afterEach(() => nock.cleanAll());
+  const assetGuid = '50dfc5e6-47c7-4174-9274-314f696bb441';
+  test.each([
+    ['UteamupWarrantyFindMoney', { months: 12, assetGuid }, {
+      reviewRequired: true, claimDeadlineKnown: false, unpricedCount: 1,
+      knownRecordedCosts: [{ currency: 'ISK', amount: 45000 }, { currency: 'EUR', amount: 50 }],
+    }],
+    ['UteamupAssetRepairReplace', { assetGuid, years: 5 }, {
+      comparison: { missingReason: 'MixedCurrencies', replaceScore: null, costRatio: null },
+    }],
+    ['UteamupAssetReplacementBudget', { years: 5 }, {
+      needsReview: 1, years: [{ year: 2029, knownApprovedBudgets: [] }],
+    }],
+  ])('%s preserves missing values and distinct currencies', async (tool, args, data) => {
+    const result = { maturity: 'Preview', ...data };
+    const response = await callMcpTool('https://api.test.com', 'test-token', tool, args, successReply(result), args);
+    expect(JSON.parse(response.body.result.content[0].text)).toEqual(result);
+    expect(nock.isDone()).toBe(true);
+  });
+});
