@@ -34,6 +34,9 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_workorder_search` / `uteamup_workorder_list` | Find the work order GUID | `searchFilter` / `search`, `openOnly`, `page`, `pageSize` |
 | `uteamup_stock_create_reservation` | Hold stock for a work order or project | `stockItemGuid`, `quantity`, `workorderGuid`, `projectGuid`, `unitGuid`, `reservedUntil` |
 | `uteamup_stock_list_reservations` / `uteamup_stock_release_reservation` | See or release holds | `itemGuid`, `workorderGuid`, `projectGuid` / `reservationGuid` |
+| `uteamup_chemical_can_store` | Preview. Check a human storage review for a specific bin | `chemicalGuid`, `binGuid` |
+| `uteamup_stock_lot_pick` | Preview. Show eligible physical lots by expiry, without reserving | `itemGuid` |
+| `uteamup_stock_lot_trace` | Preview. Trace an exact lot number at accessible stock locations | `lotNumber`, optional `itemGuid` |
 | `uteamup_stock_remove` | Issue (take out) stock, optionally against a work order | `stockGuid`, `stockItemGuid`, `quantity`, `reason`, `expectedUpdatedAt`, `idempotencyKey`, `workorderGuid` |
 | `uteamup_stock_get_workorder_stock` | Parts already used on a work order | `workorderGuid` |
 | `uteamup_stock_create_planned_incoming` / `uteamup_stock_list_planned_incoming` | Record or list expected deliveries (no inventory change) | `stockItemGuid`, `quantity`, `expectedDate`, `datePrecision`, `vendorGuid`, `notes` |
@@ -85,9 +88,26 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
    and estimated total. For each group the user confirms, call
    `uteamup_stock_create_suggested_order_po` with that `vendorGuid`. The result is a Draft.
    Only submit it with `uteamup_stock_submit_purchase_order` after a separate yes.
-10. **Receive.** Read the order with `uteamup_stock_get_purchase_order`, confirm the received
+10. **Receive.** Read the order with `uteamup_stock_get_purchase_order`. Preview orders
+    with `vendorEmailDueAtUtc` still await a supplier delivery outcome. A deadline passing does
+    not establish delivery. Use the `AwaitingSupplierEmail` status filter for unresolved orders.
+    If the deadline is present or `requiresApprovalBeforeReceipt` is true, stop and let the
+    person responsible review the order in UteamUP. Only the approver can withdraw a hold.
+    For an eligible order, confirm the received
     quantities per line, then call `uteamup_stock_receive_purchase_order` with `purchaseOrderGuid`,
     `receivedItems` (`purchaseOrderItemGuid`, `receivedQuantity`; serialized lines also need `serialNumbers`) and a new `idempotencyKey`.
+
+## Lot-controlled stock (Preview)
+
+When available, review the lot label, expiry and remaining amount using the public stock item
+GUID. A recommendation does not move stock. For a lot-controlled issue use the dedicated
+confirmed lot action in the CLI. Never substitute a generic removal or adjustment for a blocked
+lot. Group trace results by item and lot GUID. Identify pending approvals separately and
+describe the limits of historical coverage. An asset linked to a job does not establish that
+the part was installed. Do not infer chemical compatibility from names or proximity.
+Report the recorded storage decision exactly. Stop blocks the placement. Review requires
+supervisor review. Reviewed only reports a match to a current human decision. The tool cannot
+authorize an exception, move material or replace the on-site check.
 
 ## Rules
 

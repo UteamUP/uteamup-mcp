@@ -232,6 +232,17 @@ describe('Stock enterprise MCP tools', () => {
     });
   });
 
+  it('preserves the pending supplier status and the exact server deadline', async () => {
+    const filter = { status: 'AwaitingSupplierEmail', page: 1, pageSize: 25 };
+    const tool = 'UteamupStockListPurchaseOrders';
+    const captured = await captureCall(tool, filter);
+    expect(captured.params.arguments).toMatchObject(filter);
+    const order = { guid: PO_GUID, status: 'Approved', vendorEmailDueAtUtc: '2026-12-30T11:20:00.000123Z',
+      vendorEmailNeedsReview: true, canWithdrawApproval: false };
+    const result = await call(tool, filter, successReply({ items: [order], totalItems: 1, page: 1, pageSize: 25 }));
+    expect(JSON.parse(result.body.result.content[0].text).items).toEqual([order]);
+  });
+
   describe('UteamupStockGetPurchaseOrder', () => {
     it('returns a PO by GUID', async () => {
       const response = await call(
