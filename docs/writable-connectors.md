@@ -16,6 +16,57 @@ The published read-only connectors (`plugins/openai`, `plugins/claude`,
 connector; until then users can keep the read-only custom connector and, where needed, the Node proxy
 with an API key.
 
+## IT workflows
+
+Use `tools/list` on the full connection to find the tools available to the current caller.
+The stdio proxy forwards schemas and calls. The host shows changes and obtains confirmation.
+The backend enforces tenant, role, plan, credit and protected-action checks. Stop if a tool
+or resource is unavailable. Never supply another user's authority or switch tenants to retry.
+
+### Review and publish
+
+1. Call `uteamup_automation_workflow_price` with `{}`. Show the returned integer credit cost
+   before requesting `uteamup_automation_workflow_generate` with `prompt`. Generation spends
+   credits. Review the proposed graph, assumptions and questions with the user.
+2. For a new workflow, call `uteamup_automation_workflow_apply` with the reviewed
+   `generationGuid` to create a disabled draft. For an existing workflow, start with its
+   `automationGuid`.
+3. Read `uteamup_automation_workflow_get` with `automationGuid`. Keep the exact `updatedAt`
+   string. Pass `automationGuid` and the edited `workflowDefinitionJson` string to
+   `uteamup_automation_workflow_validate`. Resolve errors, then send both fields to
+   `uteamup_automation_workflow_save` with the original timestamp as `expectedUpdatedAt`.
+4. Test the saved draft with `uteamup_automation_workflow_run` and `dryRun: true` alongside
+   `automationGuid`. Show what changed, including targets, side effects and failure paths.
+   For example, “The server read timeout changes from 300 seconds to 1 second. A timeout
+   now follows the failure edge. The server stays the same.”
+5. Only after explicit approval, call `uteamup_automation_workflow_publish` with
+   `automationGuid` and the **reviewed saved** timestamp as `expectedUpdatedAt`. On a save
+   or publish conflict, fetch the latest draft, compare and review again. Never silently
+   replace the timestamp. Show validation reasons when `published` is false.
+6. A live run requires a separate request with `dryRun: false` on an enabled, published
+   workflow. Find failures with `uteamup_automation_runs_list` and inspect
+   `uteamup_automation_run_get` using `runGuid`. Only retry a failed action of a failed
+   live run after review. Pass just `runGuid` and the failed step's `stepGuid` to
+   `uteamup_automation_run_rerun` (`Automation.Update`). Stop on null or refusal.
+   If the outcome is unclear, check run history before taking further action.
+
+### Reading an IT resource
+
+Set action node `data.actionType` to `itResourceRead` and `data.config.resourceGuid` to the
+literal GUID of an existing discovered service, server, disk, web or cloud resource.
+The backend describes this field as `itResourcePicker` with label
+`automation.action.field.resourceGuid`. The action title and description keys are
+`automation.action.itResourceRead.title` and `automation.action.itResourceRead.description`.
+The step exposes `resourceGuid`, `resourceType`, `lastSeenAtUtc`, `lastHeartbeatAtUtc` and
+`hasHeartbeat`. For a node named `inventory`, use `{{Step_inventory_hasHeartbeat}}` before
+displaying `{{Step_inventory_lastHeartbeatAtUtc}}`. A recent observation alone does not
+establish a heartbeat.
+
+Use either `parallel: true` on sibling actions along the same outgoing path or `forEach`
+with 1–25 strings on an action. Loop variables `{{Item}}` and `{{Index}}` are local to
+that action. Set `timeoutSeconds` from 1 to 300. An edge with `sourceHandle: "failed"`
+takes priority over `continueOnError`.
+
 ## Activation status: verified on production 16 December 2026 (UTE-4775)
 
 The full endpoint is usable as a **custom connector**. The directory listings stay read-only until
