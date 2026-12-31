@@ -18,7 +18,10 @@ test('npm pack includes a CycloneDX inventory for the release and locked runtime
   const bom = JSON.parse(bytes);
   expect(bom.bomFormat).toBe('CycloneDX');
   const root = bom.metadata.component;
-  expect(root).toMatchObject({ name: pkg.name, version: pkg.version, type: 'application' });
+  expect(root).toMatchObject({
+    name: pkg.name, version: pkg.version, type: 'application',
+    'bom-ref': pkg.name + '@' + pkg.version,
+  });
   const refs = new Set(bom.components.map(component => component['bom-ref']));
   const direct = bom.dependencies.find(edge => edge.ref === root['bom-ref']);
   for (const name of Object.keys(pkg.dependencies)) {

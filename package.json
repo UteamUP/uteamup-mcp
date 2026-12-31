@@ -48,7 +48,7 @@
     "lint": "node scripts/serial-run.mjs -- eslint index.js lib/ test/ scripts/*.mjs",
     "format": "prettier --write \"**/*.{js,json,md}\"",
     "sync-skills": "node scripts/sync-skills.js",
-    "sbom": "npm sbom --offline --package-lock-only --omit=dev --sbom-type=application --sbom-format=cyclonedx > sbom-mcp.cdx.json",
+    "sbom": "node scripts/release-sbom.mjs",
     "prepack": "npm run sbom",
     "prepublishOnly": "npm test"
   },
