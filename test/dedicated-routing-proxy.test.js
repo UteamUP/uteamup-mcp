@@ -371,6 +371,42 @@ describe('dedicated tenant routing (real stdio proxy, mocked backends)', () => {
     expect(result.pending).toEqual([]);
   }, TEST_TIMEOUT_MS);
 
+  test.each([true, false])('forwards a stock question on the read-only channel and preserves the result (allowed=%s)', async allowed => {
+    const question = 'Hvaða birgðir kostuðu mest í ár?';
+    const request = {
+      ...toolCall(42),
+      params: { name: 'uteamup_ask', arguments: { question, page: 2 } }
+    };
+    const answer = {
+      maturity: 'Preview', metric: 'stock.spend', through: '2026-12-31',
+      limitedLocations: true, page: 2, hasMore: false,
+      rows: [{ category: 'Legur', currency: 'ISK', amount: 100, shareOfCurrency: 0.25 }],
+      gaps: [{ code: 'unpricedLine', count: 1 }],
+      sources: [{ path: '/stock/purchase-orders/71d1528d-f160-4566-ae23-27854bed0572' }]
+    };
+    const reply = {
+      jsonrpc: '2.0', id: 42,
+      result: allowed
+        ? { content: [{ type: 'text', text: JSON.stringify(answer) }], structuredContent: answer }
+        : { isError: true, content: [{ type: 'text', text: 'Permission denied' }] }
+    };
+    const result = await runProxy({
+      backend: [
+        'oauth(BASE, "ro-token", "/mcp/read-only");',
+        `directory(${JSON.stringify(disabledEntry)}, "/mcp/read-only");`,
+        `nock(BASE).matchHeader("authorization", "Bearer ro-token").post("/mcp/read-only",
+          body => body.params?.name === "uteamup_ask" && body.params.arguments.page === 2
+            && body.params.arguments.question === ${JSON.stringify(question)})
+          .reply(200, ${JSON.stringify(reply)});`
+      ].join('\n'),
+      requests: [request],
+      env: { UTEAMUP_MCP_PATH: '/mcp/read-only' }
+    });
+    expect(result.status).toBe(0);
+    expect(result.responses).toEqual([reply]);
+    expect(result.pending).toEqual([]);
+  }, TEST_TIMEOUT_MS);
+
   test('keeps read-only data on the shared origin when the directory declares dedicated disabled', async () => {
     const result = await runProxy({
       backend: [
