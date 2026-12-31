@@ -1,17 +1,4 @@
-/**
- * Automation runtime MCP tool tests.
- *
- * Covers the GUID-only runtime tools on the backend AutomationTools class:
- *   UteamupAutomationRunsList         → ListRunsAutomationCommand        (POST /api/automation/runs/search)
- *   UteamupAutomationRunGet           → GetRunAutomationCommand          (GET  /api/automation/runs/{runGuid})
- *   UteamupAutomationWorkflowValidate → ValidateWorkflowAutomationCommand (POST /api/automation/by-guid/{guid}/validate)
- *   UteamupAutomationWorkflowPublish  → PublishWorkflowAutomationCommand  (POST /api/automation/by-guid/{guid}/publish)
- *   UteamupAutomationWorkflowGenerate → GenerateWorkflowAutomationCommand (POST /api/automation/generate)
- *
- * The proxy is generic: these tests assert a valid JSON-RPC 2.0 tools/call is forwarded and the
- * backend /mcp reply passes through unchanged - including a publish refusal, which is an answer
- * (published:false) and never an error. Pattern mirrors ai-credit-packages-tools.test.js.
- */
+// HTTP envelope and error cases. See automation-it-workflows.test.js for the stdio proxy.
 
 'use strict';
 
@@ -24,13 +11,15 @@ const {
 } = require('./helpers/mcp-error-tests');
 
 describe('Automation runtime MCP Tools', () => {
-  const BASE_URL = 'https://api.test.com';
+  const BASE_URL = 'https://api.uteamup.com';
   const ACCESS_TOKEN = 'test_access_token_automation_runtime';
   const AUTOMATION_GUID = '99999999-8888-4777-8666-555555555555';
   const RUN_GUID = '11111111-2222-4333-8444-555555555555';
   const APPROVAL_GUID = '22222222-3333-4444-8555-666666666666';
   const AGENT_GUID = '33333333-4444-4555-8666-777777777777';
 
+  beforeAll(() => nock.disableNetConnect());
+  afterAll(() => nock.enableNetConnect());
   beforeEach(() => nock.cleanAll());
   afterEach(() => nock.cleanAll());
 
@@ -56,37 +45,39 @@ describe('Automation runtime MCP Tools', () => {
   });
 
   describe('Happy path', () => {
-    test('UteamupAutomationRunsList — forwards the status filter and passes the page through', async () => {
+    test('uteamup_automation_runs_list — forwards the status filter and passes the page through', async () => {
       const page = { items: [run('succeeded'), run('failed')], currentPage: 1, pageSize: 25, totalItems: 2, totalPages: 1 };
-      const response = await call('UteamupAutomationRunsList', { status: 'failed', pageSize: 25 }, successReply(page));
+      const response = await call('uteamup_automation_runs_list', { status: 'failed', pageSize: 25 }, successReply(page));
       expect(response.status).toBe(200);
       expect(response.body.result).toBeDefined();
       expect(response.body.result.content).toBeDefined();
     });
 
-    test('UteamupAutomationRunGet — a run with its steps passes through', async () => {
-      const detail = { ...run('running'), steps: [{ guid: 's1', nodeId: 'trigger-1', nodeType: 'trigger', nodeLabel: 'Alert', sequence: 1, status: 'succeeded', attemptCount: 1 }] };
-      const response = await call('UteamupAutomationRunGet', { runGuid: RUN_GUID }, successReply(detail));
+    test('uteamup_automation_run_get — a run with its steps passes through', async () => {
+      const detail = { ...run('running'), steps: [{ guid: '44444444-5555-4666-8777-888888888888', nodeId: 'trigger-1', nodeType: 'trigger', nodeLabel: 'Alert', sequence: 1, status: 'succeeded', attemptCount: 1 }] };
+      const response = await call('uteamup_automation_run_get', { runGuid: RUN_GUID }, successReply(detail));
       expect(response.status).toBe(200);
       expect(response.body.result).toBeDefined();
     });
 
-    test('UteamupAutomationWorkflowValidate — validation errors pass through as a result', async () => {
+    test('uteamup_automation_workflow_validate — validation errors pass through as a result', async () => {
       const validation = { isValid: false, errors: [{ code: 'needsTrigger', message: 'The graph has no trigger.' }], warnings: [] };
-      const response = await call('UteamupAutomationWorkflowValidate', { automationGuid: AUTOMATION_GUID }, successReply(validation));
+      const response = await call('uteamup_automation_workflow_validate', { automationGuid: AUTOMATION_GUID }, successReply(validation));
       expect(response.status).toBe(200);
       expect(response.body.result).toBeDefined();
     });
 
-    test('UteamupAutomationWorkflowPublish — a refusal is an answer, not an error', async () => {
+    test('uteamup_automation_workflow_publish — a refusal is an answer, not an error', async () => {
       const refused = { version: 0, unchanged: false, published: false, validation: { isValid: false, errors: [{ code: 'needsTrigger', message: 'The graph has no trigger.' }], warnings: [] } };
-      const response = await call('UteamupAutomationWorkflowPublish', { automationGuid: AUTOMATION_GUID, note: 'v2' }, successReply(refused));
+      const response = await call('uteamup_automation_workflow_publish', {
+        automationGuid: AUTOMATION_GUID, note: 'v2', expectedUpdatedAt: '2026-09-04T08:00:00Z'
+      }, successReply(refused));
       expect(response.status).toBe(200);
-      expect(response.body.result).toBeDefined();
+      expect(response.body.result).toEqual(successReply(refused).body.result);
       expect(response.body.error).toBeUndefined();
     });
 
-    test('UteamupAutomationWorkflowGenerate — the drafted graph and its questions pass through', async () => {
+    test('uteamup_automation_workflow_generate — the drafted graph and its questions pass through', async () => {
       const generation = {
         generationGuid: '77777777-6666-4555-8444-333333333333',
         status: 'ready',
@@ -95,35 +86,37 @@ describe('Automation runtime MCP Tools', () => {
         clarifications: [],
         creditsCharged: 3
       };
-      const response = await call('UteamupAutomationWorkflowGenerate', { prompt: 'when pump 1 overheats, email ops@acme.com' }, successReply(generation));
+      const response = await call('uteamup_automation_workflow_generate', { prompt: 'when pump 1 overheats, email ops@acme.com' }, successReply(generation));
       expect(response.status).toBe(200);
       expect(response.body.result).toBeDefined();
     });
-    test('UteamupAutomationWorkflowGet — the draft graph passes through', async () => {
-      const response = await call('UteamupAutomationWorkflowGet', { automationGuid: AUTOMATION_GUID }, successReply({ workflowDefinitionJson: '{"nodes":[],"edges":[]}' }));
+    test('uteamup_automation_workflow_get — the draft graph passes through', async () => {
+      const response = await call('uteamup_automation_workflow_get', { automationGuid: AUTOMATION_GUID }, successReply({ workflowDefinitionJson: '{"nodes":[],"edges":[]}' }));
       expect(response.status).toBe(200);
       expect(response.body.result).toBeDefined();
       expect(JSON.stringify(response.body.result)).toContain('nodes');
     });
 
-    test('UteamupAutomationWorkflowSave — the saved graph is echoed back', async () => {
+    test('uteamup_automation_workflow_save — the saved graph is echoed back', async () => {
       const graph = '{"nodes":[{"id":"trigger-1","type":"trigger"}],"edges":[]}';
-      const response = await call('UteamupAutomationWorkflowSave', { automationGuid: AUTOMATION_GUID, workflowDefinitionJson: graph }, successReply({ workflowDefinitionJson: graph }));
+      const response = await call('uteamup_automation_workflow_save', {
+        automationGuid: AUTOMATION_GUID, workflowDefinitionJson: graph, expectedUpdatedAt: '2026-09-04T08:00:00Z'
+      }, successReply({ workflowDefinitionJson: graph }));
       expect(response.status).toBe(200);
       expect(response.body.result).toBeDefined();
       expect(JSON.stringify(response.body.result)).toContain('trigger-1');
     });
 
-    test('UteamupAutomationApprovalsList — pending approvals pass through as a page', async () => {
+    test('uteamup_automation_approvals_list — pending approvals pass through as a page', async () => {
       const approval = { guid: APPROVAL_GUID, runGuid: RUN_GUID, automationGuid: AUTOMATION_GUID, automationName: 'Pump 1 overheating', nodeId: 'approval-1', title: 'Create a work order?', status: 'pending' };
-      const response = await call('UteamupAutomationApprovalsList', { status: 'pending' }, successReply({ items: [approval], currentPage: 1, pageSize: 20, totalItems: 1, totalPages: 1 }));
+      const response = await call('uteamup_automation_approvals_list', { status: 'pending' }, successReply({ items: [approval], currentPage: 1, pageSize: 20, totalItems: 1, totalPages: 1 }));
       expect(response.status).toBe(200);
       expect(response.body.result).toBeDefined();
       expect(JSON.stringify(response.body.result)).toContain('Create a work order?');
     });
 
-    test('UteamupAutomationApprovalDecide — the standing decision passes through', async () => {
-      const response = await call('UteamupAutomationApprovalDecide', { requestGuid: APPROVAL_GUID, approve: true, comment: 'Go ahead' }, successReply({ guid: APPROVAL_GUID, status: 'approved', decisionComment: 'Go ahead' }));
+    test('uteamup_automation_approval_decide — the standing decision passes through', async () => {
+      const response = await call('uteamup_automation_approval_decide', { requestGuid: APPROVAL_GUID, approve: true, comment: 'Go ahead' }, successReply({ guid: APPROVAL_GUID, status: 'approved', decisionComment: 'Go ahead' }));
       expect(response.status).toBe(200);
       expect(response.body.result).toBeDefined();
       expect(JSON.stringify(response.body.result)).toContain('Go ahead');
@@ -152,29 +145,33 @@ describe('Automation runtime MCP Tools', () => {
   });
 
   describe('Error pass-through', () => {
-    test('UteamupAutomationRunsList — permission denied is forwarded', async () => {
-      const response = await call('UteamupAutomationRunsList', {}, errorReply(403, 'Permission denied: Automation.View required'));
-      expect(response.status).toBeGreaterThanOrEqual(200);
-      expect(response.body).toBeDefined();
+    test('uteamup_automation_runs_list — permission denied is forwarded', async () => {
+      const response = await call('uteamup_automation_runs_list', {}, errorReply(403, 'Permission denied: Automation.View required'));
+      expect(response.status).toBe(200);
+      expect(response.body.error).toBeDefined();
     });
 
-    test('UteamupAutomationWorkflowGenerate — an exhausted AI quota is forwarded', async () => {
-      const response = await call('UteamupAutomationWorkflowGenerate', { prompt: 'anything' }, errorReply(402, 'AI credit quota exhausted'));
-      expect(response.status).toBeGreaterThanOrEqual(200);
-      expect(response.body).toBeDefined();
+    test('uteamup_automation_workflow_generate — an exhausted AI quota is forwarded', async () => {
+      const response = await call('uteamup_automation_workflow_generate', { prompt: 'anything' }, errorReply(402, 'AI credit quota exhausted'));
+      expect(response.status).toBe(200);
+      expect(response.body.error).toBeDefined();
     });
   });
 
   const complianceTools = [
-    { name: 'UteamupAutomationRunsList', args: {} },
-    { name: 'UteamupAutomationRunGet', args: { runGuid: RUN_GUID } },
-    { name: 'UteamupAutomationWorkflowValidate', args: { automationGuid: AUTOMATION_GUID } },
-    { name: 'UteamupAutomationWorkflowPublish', args: { automationGuid: AUTOMATION_GUID } },
-    { name: 'UteamupAutomationWorkflowGenerate', args: { prompt: 'when pump 1 overheats, email ops@acme.com' } },
-    { name: 'UteamupAutomationWorkflowGet', args: { automationGuid: AUTOMATION_GUID } },
-    { name: 'UteamupAutomationWorkflowSave', args: { automationGuid: AUTOMATION_GUID, workflowDefinitionJson: '{}' } },
-    { name: 'UteamupAutomationApprovalsList', args: {} },
-    { name: 'UteamupAutomationApprovalDecide', args: { requestGuid: APPROVAL_GUID, approve: false } },
+    { name: 'uteamup_automation_workflow_price', args: {} },
+    { name: 'uteamup_automation_workflow_apply', args: { generationGuid: '77777777-6666-4555-8444-333333333333' } },
+    { name: 'uteamup_automation_workflow_run', args: { automationGuid: AUTOMATION_GUID, dryRun: true } },
+    { name: 'uteamup_automation_run_rerun', args: { runGuid: RUN_GUID, stepGuid: '44444444-5555-4666-8777-888888888888' } },
+    { name: 'uteamup_automation_runs_list', args: {} },
+    { name: 'uteamup_automation_run_get', args: { runGuid: RUN_GUID } },
+    { name: 'uteamup_automation_workflow_validate', args: { automationGuid: AUTOMATION_GUID } },
+    { name: 'uteamup_automation_workflow_publish', args: { automationGuid: AUTOMATION_GUID, expectedUpdatedAt: '2026-09-04T08:00:00Z' } },
+    { name: 'uteamup_automation_workflow_generate', args: { prompt: 'when pump 1 overheats, email ops@acme.com' } },
+    { name: 'uteamup_automation_workflow_get', args: { automationGuid: AUTOMATION_GUID } },
+    { name: 'uteamup_automation_workflow_save', args: { automationGuid: AUTOMATION_GUID, workflowDefinitionJson: '{}', expectedUpdatedAt: '2026-09-04T08:00:00Z' } },
+    { name: 'uteamup_automation_approvals_list', args: {} },
+    { name: 'uteamup_automation_approval_decide', args: { requestGuid: APPROVAL_GUID, approve: false } },
     { name: 'UteamupUpmateAgentsList', args: {} },
     { name: 'UteamupUpmateAgentGet', args: { agentGuid: AGENT_GUID } },
     { name: 'UteamupUpmateAgentRun', args: { agentGuid: AGENT_GUID } }
