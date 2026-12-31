@@ -364,6 +364,17 @@ npm install -g @uteamup/mcp-server
 
 ---
 
+## Sister machines (Preview)
+
+Use `uteamup_asset_sisters` to read at most 20 comparisons for a known
+`assetGuid`. Choose a `candidateGuid` to narrow the comparison or use
+`after` from nextAfter for the same source. The optional `failureGuid`
+must identify a visible failure recorded on that machine. Only Confirmed
+means a person accepted the relationship. If inspectionSuggested is true,
+report the suggestion separately from earlier repair history. A comparison
+establishes neither cause nor damage. The tool never writes a decision,
+propagates a diagnosis or creates a job.
+
 ## Last reported mobile work order counts (Preview)
 
 When `uteamup_workorder_queues` is available and the caller wants their
