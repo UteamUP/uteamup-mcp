@@ -42,6 +42,7 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_warranty_find_money` | Preview. Check whether recorded repairs fall within coverage periods | `months` (1–60), optional `assetGuid` |
 | `uteamup_warranty_evidence` | Preview. Read purchase and repair references for one dated match | `warrantyGuid`, `failureGuid` from the same match |
 | `uteamup_asset_repair_replace` | Preview. Compare recorded repairs with a replacement estimate | `assetGuid`, `years` (1–10) |
+| `uteamup_asset_repair_options` | Preview. Compare future repair, overhaul and replacement costs | `assetGuid`, `years` (1–10), `rows` (up to 13) |
 | `uteamup_asset_replacement_budget` | Preview. List approved replacement budgets by currency and year | `years` (1–5) |
 | `uteamup_warranty_list` | Page warranties, title filter | `page`, `pageSize`, `titleFilter`, `sortBy`, `sortOrder` |
 | `uteamup_warranty_list_for_entity` | Warranties on an asset, tool, part or chemical | `entityType`, `entityGuid` |
@@ -66,6 +67,16 @@ recorded totals once per job and currency. Payment, coverage terms, exclusions a
 deadlines require separate evidence. Never promise reimbursement or use the coverage end
 as a claim deadline. Keep unpriced items visible. Withhold advice when the comparison has a
 missing reason. Treat a missing budget as unknown. These reads never create or send claims.
+
+For a forward comparison, first inspect the asset's recorded charges and current plan with
+`uteamup_asset_repair_replace`. Pass explicit assumptions to `uteamup_asset_repair_options`
+for the same asset and period. Each row has an `option` (Repair, Overhaul or Replace), a
+`cost` (Initial, Repairs, Energy, Downtime or, for Replace only, Disposal) and a `source`.
+Use Estimate with amount and currency for a user-supplied total across the full period.
+Initial includes labour. Repairs covers later work only. Use History only for Repair/Repairs
+if asked to project past charges, and Plan with planGuid only for Replace/Initial. Cite the
+input row number and show recorded history separately. Leave every unknown cost out, report
+the gaps and preserve all ties. No decision is recorded.
 
 For a selected match, use `uteamup_warranty_evidence` with the two GUIDs from that row.
 Show the serial number, invoice reference, recorded repair, missing records and dates.

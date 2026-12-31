@@ -23,6 +23,19 @@ describe('read-only warranty and replacement reviews', () => {
     ['UteamupAssetRepairReplace', { assetGuid, years: 5 }, {
       comparison: { missingReason: 'MixedCurrencies', replaceScore: null, costRatio: null },
     }],
+    ['UteamupAssetRepairOptions', { assetGuid, years: 5, rows: [
+      { option: 'Repair', cost: 'Repairs', source: 'History' },
+      { option: 'Overhaul', cost: 'Initial', source: 'Estimate', amount: 520000, currency: 'ISK' },
+    ] }, {
+      assetGuid, years: 5, reviewRequired: true, decisionRecorded: false,
+      history: { status: 'Recorded', recordedAmount: 12000, currency: 'ISK' },
+      missingReason: 'IncompleteCosts', lowestEstimatedOptions: [], currency: null,
+      options: [
+        { option: 'Repair', total: null, costs: [{ cost: 'Repairs', status: 'Estimated', inputNumber: 1, amount: 12000 }] },
+        { option: 'Overhaul', total: null, costs: [{ cost: 'Initial', status: 'Estimated', inputNumber: 2, amount: 520000 }] },
+        { option: 'Replace', total: null, costs: [{ cost: 'Disposal', status: 'Missing', amount: null }] },
+      ],
+    }],
     ['UteamupAssetReplacementBudget', { years: 5 }, {
       needsReview: 1, years: [{ year: 2029, knownApprovedBudgets: [] }],
     }],
