@@ -163,11 +163,52 @@ const decision = {
     planGuid: randomUUID(), listGuid: randomUUID(), alreadyLinked: false }],
 };
 
+test('browse older documents on the same asset and preserve all current review references', async () => {
+  const first = { ...list, args: { assetGuid, includeRecentSources: true } };
+  const page = Array.from({ length: 99 }, (_, i) => ({
+    ...offer.sources[0], documentGuid: randomUUID(), name: 'Attachment-' + i,
+  }));
+  const afterDocumentGuid = page[98].documentGuid;
+  const next = { ...list, args: { ...first.args, afterDocumentGuid } };
+  await exchange([
+    [first, { ...offer, sources: [offer.sources[0], ...page], truncated: true,
+      nextAfterDocumentGuid: afterDocumentGuid, recentSources: [sources[1]], recent: [draft] }],
+    [next, { ...offer, sources: [offer.sources[1]], recentSources: [sources[0]], recent: [draft] }],
+  ], [list]);
+}, TEST_TIMEOUT_MS);
+
 test('free read preserves recent drafts and distinguishes readable pages from visual review without Preview', async () => {
   await exchange([
     [list, offer], [read, queued], [review, draft], [list, { ...offer, recent: [draft] }],
     [pages, [{ ...sources[0], page: 6, state: 'checkOriginal', visualReviewRequired: true, hasReadableText: true, reused: true }]],
     [pages, []],
+  ]);
+}, TEST_TIMEOUT_MS);
+
+test('a protected step gives a line number only, never a correction or a new read', async () => {
+  const held = { ...task, flags: [...task.flags, 'omittedInstruction'],
+    maintenance: { ...task.maintenance, omittedInstructionLine: 6 } };
+  await exchange([
+    [proposals, { ...selection, items: [held] }],
+    [excerpt, {
+      reviewGuid, proposalGuid, revision: 3, documentName: 'Pump.pdf', source,
+      lines: [{ line: 6, text: null, restricted: true }],
+      moreBefore: true, moreAfter: false, visualReviewRequired: true,
+    }],
+  ]);
+}, TEST_TIMEOUT_MS);
+
+test('an incomplete procedure preserves its separate page reference and restricted line', async () => {
+  const edge = { ...source, page: 5, line: 31, endLine: 31 };
+  const held = { ...task, flags: [...task.flags, 'checkPageBreak'],
+    maintenance: { ...task.maintenance, pageBreakSources: [edge] } };
+  await exchange([
+    [proposals, { ...selection, items: [held] }],
+    [{ ...excerpt, args: { ...excerpt.args, reference: 1 } }, {
+      reviewGuid, proposalGuid, revision: 3, documentName: 'Pump.pdf', source: edge,
+      lines: [{ line: 31, text: null, restricted: true }],
+      moreBefore: true, moreAfter: false, visualReviewRequired: true,
+    }],
   ]);
 }, TEST_TIMEOUT_MS);
 
@@ -187,6 +228,17 @@ test('correct only the requested field then submit the new revision for a human,
     [correct, { ...draft, revision: 4 }],
     [submit, { ...draft, revision: 5, status: 'ReadyToCommit' }],
   ]);
+}, TEST_TIMEOUT_MS);
+
+test('a direct draft receipt can identify private history as Preview without reading any events', async () => {
+  await exchange([[receipt, {
+    ...decision, hasKnowledgeHistory: true, knowledgeHistoryMaturity: 'Preview',
+    items: [{ proposalGuid, source, kind: 'knowledge', operation: 'draft', recordGuid: randomUUID(), alreadyLinked: false }],
+  }]]);
+}, TEST_TIMEOUT_MS);
+
+test('a receipt reserved for the signed-in reviewer is not retried', async () => {
+  await exchange([[receipt, { error: -32602, message: 'Access denied' }]]);
 }, TEST_TIMEOUT_MS);
 
 test('read human receipts and retain original evidence after undo of an existing part link', async () => {

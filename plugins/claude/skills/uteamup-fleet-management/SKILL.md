@@ -96,6 +96,8 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
    hold with `model`: new random `requestGuid`, `holdType` (`Maintenance`, `Damage`,
    `Compliance`, `Manual`, `Cleaning`, `Charging`), `reason`. Release only when the user confirms
    the cause is fixed: `uteamup_assetreadiness_release_hold` (`holdGuid`, `model.releaseNotes`).
+   Cleaning and charging holds need `Asset.Update`, all others also `Asset.ReleaseHold`. An API key
+   cannot release a hold; a signed-in person must.
    Damage: `uteamup_assetreadiness_create_damage` with `requestGuid`, `description`,
    `discoveredAtUtc`, `discoveredDuring`, `category`, optional `rentalGuid`, `photoUrls`,
    `estimatedCost` + `currencyGuid`, `billingHold`; resolve with

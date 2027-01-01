@@ -274,7 +274,7 @@ async function getAccessToken(origin = config.baseUrl) {
 
   // Requests run concurrently, so share one OAuth flow instead of starting one per request.
   if (!entry.pendingTokenRequest) {
-    entry.pendingTokenRequest = requestNewAccessToken(origin).finally(() => {
+    entry.pendingTokenRequest = requestNewAccessToken(origin, entry).finally(() => {
       entry.pendingTokenRequest = null;
     });
   }
@@ -323,7 +323,7 @@ function pruneTokenCache(route) {
   }
 }
 
-async function requestNewAccessToken(origin) {
+async function requestNewAccessToken(origin, entry) {
   recordCacheMiss();
   info('Getting new access token', { origin });
 
@@ -492,7 +492,10 @@ async function requestNewAccessToken(origin) {
       }
     );
 
-    const entry = getTokenEntry(origin);
+    // A directory refresh may have discarded this origin while OAuth was in flight.
+    if (tokenCache.get(origin) !== entry) {
+      throw createHttpError('Tenant context changed during authentication.', 403);
+    }
     entry.accessToken = tokenResponse.accessToken;
     entry.tokenExpiry = Date.now() + (tokenResponse.expiresInSeconds * 1000);
 
@@ -720,8 +723,8 @@ function postToBackend(request, requestId, data, token, origin, { forwardNotific
 
 /**
  * Posts one request to one origin, replaying it once with a fresh token on a
- * 401 (the backend rejected the token before running anything, so the replay is
- * safe even for tools/call). When the fresh token is rejected too, all cached
+ * 401. A tool call must still belong to the same tenant and origin after
+ * reauthentication. When the fresh token is rejected too, all cached
  * credentials and the routing decision are dropped: the next request must
  * bootstrap again from the authoritative directory.
  * @param {object} request - JSON-RPC 2.0 request object
@@ -729,6 +732,7 @@ function postToBackend(request, requestId, data, token, origin, { forwardNotific
  * @param {string} data - Serialized request body
  * @param {string} origin - Normalized HTTPS origin
  * @param {object} [options] - see postToBackend
+ * @param {object} [options.route] - original data route, omitted for internal directory reads
  * @returns {Promise<object|null>} JSON-RPC 2.0 response object
  */
 async function postWithTokenRetry(request, requestId, data, origin, options) {
@@ -741,6 +745,17 @@ async function postWithTokenRetry(request, requestId, data, origin, options) {
     info('Backend rejected the access token, re-authenticating once', { requestId, origin });
     clearAccessToken(origin, token);
     token = await getAccessToken(origin);
+    // The same API origin may serve a different tenant after reauthentication.
+    // Internal directory reads have no route and cannot recurse into this check.
+    if (options?.route && request.method === 'tools/call') {
+      const current = await refreshDirectory().catch(() => null);
+      if (!current || current.mode === 'blocked' || current.origin !== origin
+        || current.tenantGuid !== options.route.tenantGuid
+        || tokenCache.get(origin)?.accessToken !== token) {
+        resetCredentialState();
+        throw createHttpError('Could not confirm the original tenant. Check the active tenant before retrying.', 403);
+      }
+    }
     try {
       return await postToBackend(request, requestId, data, token, origin, options);
     } catch (retryErr) {
@@ -768,11 +783,16 @@ async function refreshDirectory() {
         request, requestId, JSON.stringify(request), config.baseUrl, { forwardNotifications: false });
       const route = resolveDedicatedRoute(parseDirectoryEntry(response), config.baseUrl);
       const previous = routingCache.setRoute(route);
+      if (!route.tenantGuid || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(route.tenantGuid)
+        || route.tenantGuid === '00000000-0000-0000-0000-000000000000'
+        || (previous && previous.tenantGuid !== route.tenantGuid)) {
+        resetCredentialState();
+        throw createHttpError('Tenant context missing or changed. Check the active tenant before retrying.', 403);
+      }
       pruneTokenCache(route);
       if (!previous
         || previous.mode !== route.mode
-        || previous.origin !== route.origin
-        || previous.tenantGuid !== route.tenantGuid) {
+        || previous.origin !== route.origin) {
         info('Resolved tenant API route', {
           mode: route.mode,
           origin: route.origin,
@@ -873,11 +893,11 @@ async function forwardWithRouting(request, requestId, data) {
   }
 
   if (route.mode !== 'dedicated') {
-    return postWithTokenRetry(request, requestId, data, config.baseUrl);
+    return postWithTokenRetry(request, requestId, data, config.baseUrl, { route });
   }
 
   try {
-    return await postWithTokenRetry(request, requestId, data, route.origin);
+    return await postWithTokenRetry(request, requestId, data, route.origin, { route });
   } catch (err) {
     // A deliberate 4xx business rejection (other than auth or rate-limit) means
     // the dedicated endpoint answered; forward its error verbatim with no fallback.
@@ -893,9 +913,12 @@ async function forwardWithRouting(request, requestId, data) {
       // authoritative decision instead of guessing a shared fallback.
     }
 
-    if (refreshed && refreshed.mode !== 'blocked' && refreshed.origin !== route.origin
+    // A second 401 clears the cache, so compare with this request's original
+    // tenant even when the refreshed directory has no previous cache entry.
+    if (refreshed && refreshed.tenantGuid === route.tenantGuid
+      && refreshed.mode !== 'blocked' && refreshed.origin !== route.origin
       && isSafeReplay(request.method, err)) {
-      return postWithTokenRetry(request, requestId, data, refreshed.origin);
+      return postWithTokenRetry(request, requestId, data, refreshed.origin, { route: refreshed });
     }
 
     throw dedicatedUnavailableError(route.origin, err);

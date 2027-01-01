@@ -40,6 +40,24 @@ describe('workorder template prerequisite MCP tools', () => {
     return JSON.parse(response.body.result.content[0].text);
   }
 
+  it('forwards a WorkerTemplatePicker Preview query and preserves the complete count', async () => {
+    const args = { workerPicker: true, nameFilter: 'Þjónusta & dæla', page: 2, pageSize: 25 };
+    const data = { workerPicker: true, items: [{ guid: templateGuid, name: 'Dæla' }], totalItems: 26,
+      currentPage: 2, totalPages: 2, pageSize: 25 };
+    const response = await callMcpTool(BASE_URL, ACCESS_TOKEN, 'UteamupWorkorderTemplateList',
+      args, successReply(data), args);
+    expect(JSON.parse(response.body.result.content[0].text)).toEqual(data);
+    expect(nock.isDone()).toBe(true);
+  });
+
+  it('does not retry a denied picker request as an unfiltered list', async () => {
+    const args = { workerPicker: true, nameFilter: 'seal' };
+    const response = await callMcpTool(BASE_URL, ACCESS_TOKEN, 'UteamupWorkorderTemplateList',
+      args, errorReply(-32602, 'Picker unavailable'), args);
+    expect(response.body.error.message).toContain('Picker unavailable');
+    expect(nock.isDone()).toBe(true);
+  });
+
   it('lists and replaces the prerequisite templates', async () => {
     expect(await call(tools[0].name, tools[0].args, references)).toEqual(references);
     expect(await call(tools[1].name, tools[1].args, references)).toEqual(references);

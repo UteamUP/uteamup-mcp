@@ -52,8 +52,9 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_stock_create_reservation` | Hold stock for a work order or project | `stockItemGuid`, `quantity`, `workorderGuid`, `projectGuid`, `unitGuid`, `reservedUntil` |
 | `uteamup_stock_list_reservations` / `uteamup_stock_release_reservation` | See or release holds | `itemGuid`, `workorderGuid`, `projectGuid` / `reservationGuid` |
 | `uteamup_chemical_can_store` | Preview. Check a human storage review for a specific bin | `chemicalGuid`, `binGuid` |
+| `uteamup_stock_last_buy` | Preview. Compare company-reviewed last-order dates with recorded demand. Keep missing totals unknown and show unconfirmed transfers separately. No purchases | optional `partGuid`, `months` (1–6) |
 | `uteamup_stock_lot_pick` | Preview. Show eligible physical lots by expiry, without reserving | `itemGuid` |
-| `uteamup_stock_lot_trace` | Preview. Trace an exact lot number at accessible stock locations | `lotNumber`, optional `itemGuid` |
+| `uteamup_stock_lot_trace` | Preview. Review a recall by physical lot at accessible stock locations | `lotNumber`, optional `itemGuid` |
 | `uteamup_stock_remove` | Issue (take out) stock, optionally against a work order | `stockGuid`, `stockItemGuid`, `quantity`, `reason`, `expectedUpdatedAt`, `idempotencyKey`, `workorderGuid` |
 | `uteamup_stock_get_workorder_stock` | Parts already used on a work order | `workorderGuid` |
 | `uteamup_stock_create_planned_incoming` / `uteamup_stock_list_planned_incoming` | Record or list expected deliveries (no inventory change) | `stockItemGuid`, `quantity`, `expectedDate`, `datePrecision`, `vendorGuid`, `notes` |
@@ -64,6 +65,16 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_stock_list_purchase_orders` / `uteamup_stock_get_purchase_order` | Find and read purchase orders | `status`, `page`, `pageSize` / `guid` |
 | `uteamup_stock_submit_purchase_order` | Send a Draft purchase order for approval | `guid` |
 | `uteamup_stock_receive_purchase_order` | Book received lines into stock | `purchaseOrderGuid`, `receivedItems`, `idempotencyKey` |
+
+For a lot trace, group `recallPlan.steps` by physical lot and stock item. Confirm the
+item identity when numbers coincide. Separate pending requests from historical
+issues. Each entry in `transfers` connects two visible lots. Exclude transferred
+units from usage totals. A missing link can reflect restricted access or a filter.
+Only a signed-in person can use `stock transfer-lot` after reviewing both locations
+and the current lot. Never use an ordinary transfer to work around a lot review.
+Verify physical records and review possible destinations with the operator.
+A work order link is insufficient evidence of installation. The review cannot
+quarantine, dispose of, notify or recall anything.
 
 ## Workflow
 

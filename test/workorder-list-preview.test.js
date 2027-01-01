@@ -32,6 +32,14 @@ describe('Workorder list preview MCP tool', () => {
   const call = (toolName, toolArgs, mockReply, expectedArgs) =>
     callMcpToolRequest(BASE_URL, ACCESS_TOKEN, toolName, toolArgs, mockReply, expectedArgs);
 
+  it('retains the Preview marker without filling in withheld minutes', async () => {
+    const args = { workorderGuid: ASSET_GUID };
+    const time = { maturity: 'Preview', listMinutes: 8, history: { hiddenReason: 'one_person' } };
+    const response = await call('UteamupWorkorderTimeGet', args, successReply(time), args);
+    expect(JSON.parse(response.body.result.content[0].text)).toEqual(time);
+    expect(nock.isDone()).toBe(true);
+  });
+
   const preview = {
     checkLists: [
       { listGuid: '55555555-5555-4555-8555-555555555555', name: 'Pump isolation', sourceType: 'asset', sourceGuid: ASSET_GUID, sourceName: 'Feed pump' },

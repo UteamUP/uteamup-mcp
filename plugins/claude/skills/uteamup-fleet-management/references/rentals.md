@@ -51,7 +51,8 @@ before retrying.
    `contractGuid`, `deliveryWorkorderGuid`, `collectionWorkorderGuid`.
 3. **Release as ready.** Required before checkout and after every return.
    - `uteamup_assetreadiness_get_holds`: every operational hold must be released first (only
-     when the user confirms the cause is fixed).
+     when the user confirms the cause is fixed). Holds other than cleaning and charging need
+     `Asset.ReleaseHold`, and an API key cannot release any hold.
    - A **passing** vehicle inspection from the last 24 hours, done at or after the latest return
      (`uteamup_vehicle_inspection_list` with `assetGuid`). If there is none, the inspection must be
      done in the UteamUP app first.

@@ -29,6 +29,7 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 |------|---------|---------------|
 | `uteamup_project_portfolio` | Find projects by name/code (paged) | `search`, `status`, `page`, `pageSize` |
 | `uteamup_project_get` | Read one project before changing it | `projectGuid` |
+| `uteamup_project_handover_check` | Preview available evidence and open handover questions | `projectGuid` |
 | `uteamup_project_template_list` | Available project templates | (none) |
 | `uteamup_project_create_by_guid` | Create a project | `name`, `startDateUtc`, `ownerGuid`, `description`, `projectCode`, `endDateUtc`, `priority`, `budget`, `currencyGuid`, `locationGuid`, `projectProfile` |
 | `uteamup_project_create_from_template` | Create a project from a template | `templateGuid`, `name`, `startDateUtc`, `ownerGuid`, plus the same optional fields |
@@ -132,6 +133,12 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
     not done.
 
 ## Rules
+
+- For handover, review machine identity and duplicate serials, visible manuals,
+  warranty dates against actual delivery, spare part references and remaining
+  readiness items. Null counts, missing evidence or a truncated section require
+  further review. A supported count covers the named evidence only. It never
+  releases a gate or authorizes asset creation or warranty changes.
 
 - Identifiers are GUIDs. Search or list first and reuse returned GUIDs. Never guess a GUID and
   never use integer ids (`uteamup_cost_by_project` takes integer ids; do not use it).

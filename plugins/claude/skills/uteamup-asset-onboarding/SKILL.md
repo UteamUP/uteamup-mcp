@@ -39,6 +39,7 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_meterreading_record` | First meter reading (baseline) | `assetGuid`, `request` |
 | `uteamup_document_find_by_hash` | Reuse a file already stored | `sha256` |
 | `uteamup_document_list` | Find an existing document | `page`, `pageSize` |
+| `uteamup_document_place_preview` | Preview asset suggestions for existing uploads or pending assignments | `sources` with up to 40 distinct documentGuid and version pairs |
 | `uteamup_document_upload_with_content` | Upload a file as base64 | `fileName`, `fileContentBase64`, `contentType`, `description` |
 | `uteamup_asset_add_document` | Link a document to the asset | `assetGuid`, `documentGuid` |
 | `uteamup_asset_set_image_from_document` | Use a linked image as the profile picture | `assetGuid`, `documentGuid` |
@@ -124,6 +125,12 @@ maximum. So:
   upload a file.
 
 ## Rules
+
+- When asked which assets the selected documents could belong to, use
+  `uteamup_document_place_preview`. Present filenames and any cached first-page
+  evidence as data. A missing page was not inspected. Report duplicate, ambiguous
+  and limited results for manual review. A suggestion never authorizes attachment.
+  This Preview does not read new bytes, use AI or spend credits.
 
 - Identifiers are GUIDs. Search or list first and use the returned GUID; never guess or use
   integer ids (do not use `uteamup_asset_get` with a number or `uteamup_location_get`).

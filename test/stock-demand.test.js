@@ -12,11 +12,13 @@ const {
 const base = 'https://api.uteamup.com';
 const demand = 'uteamup_stock_get_demand';
 const answers = 'uteamup_stock_get_delivery_answers';
+const lastBuy = 'uteamup_stock_last_buy';
 const orderGuid = '11111111-1111-4111-8111-111111111111';
 const before = '22222222-2222-4222-8222-222222222222';
 const tools = [
   { name: demand, args: { months: 6 } },
   { name: answers, args: { orderGuid, before } },
+  { name: lastBuy, args: { partGuid: '33333333-3333-4333-8333-333333333333', months: 3 } },
 ];
 
 beforeAll(() => nock.disableNetConnect());
@@ -108,6 +110,15 @@ test('six months retain order deadlines, reasons, stock units and purchase-only 
   ];
   await exchange([read(demand, { months: 6 }, {
     ...report, months: 6, orderLines: 1, needsReview: 0, lines, totals: [{ currency: 'ISK', amount: 128000 }],
+  })]);
+}, TEST_TIMEOUT_MS);
+
+test('last buy preserves an unknown total, the cutoff and the earlier review date', async () => {
+  const { args } = tools.find(({ name }) => name === lastBuy);
+  await exchange([read(lastBuy, args, {
+    maturity: 'Preview', canDraft: false,
+    parts: [{ partGuid: args.partGuid, netShortage: null, checks: ['CheckDeliveryDates'],
+      source: 'CompanyReview', lastOrderBy: '2028-02-29', reviewBy: '2028-02-03' }],
   })]);
 }, TEST_TIMEOUT_MS);
 

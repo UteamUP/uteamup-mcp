@@ -12,8 +12,29 @@ describe('read-only warranty and replacement reviews', () => {
       reviewRequired: true, claimDeadlineKnown: false, unpricedCount: 1,
       knownRecordedCosts: [{ currency: 'ISK', amount: 45000 }, { currency: 'EUR', amount: 50 }],
     }],
+    ['UteamupWarrantyEvidence', {
+      warrantyGuid: 'f76d8538-9843-4007-97ec-9656aa60ea9c', failureGuid: '21e6d75b-9541-4274-9ad8-18a17eda20b5',
+    }, {
+      source: { assetGuid, recordedCost: null, failureGuid: '21e6d75b-9541-4274-9ad8-18a17eda20b5' },
+      warranty: { warrantyGuid: 'f76d8538-9843-4007-97ec-9656aa60ea9c' },
+      reviewRequired: true, claimDeadlineKnown: false, submittedByThisRequest: false,
+      keepOriginalPartForReview: true, missingRecords: ['InvoiceNumber', 'RecordedCost'],
+    }],
     ['UteamupAssetRepairReplace', { assetGuid, years: 5 }, {
       comparison: { missingReason: 'MixedCurrencies', replaceScore: null, costRatio: null },
+    }],
+    ['UteamupAssetRepairOptions', { assetGuid, years: 5, rows: [
+      { option: 'Repair', cost: 'Repairs', source: 'History' },
+      { option: 'Overhaul', cost: 'Initial', source: 'Estimate', amount: 520000, currency: 'ISK' },
+    ] }, {
+      assetGuid, years: 5, reviewRequired: true, decisionRecorded: false,
+      history: { status: 'Recorded', recordedAmount: 12000, currency: 'ISK' },
+      missingReason: 'IncompleteCosts', lowestEstimatedOptions: [], currency: null,
+      options: [
+        { option: 'Repair', total: null, costs: [{ cost: 'Repairs', status: 'Estimated', inputNumber: 1, amount: 12000 }] },
+        { option: 'Overhaul', total: null, costs: [{ cost: 'Initial', status: 'Estimated', inputNumber: 2, amount: 520000 }] },
+        { option: 'Replace', total: null, costs: [{ cost: 'Disposal', status: 'Missing', amount: null }] },
+      ],
     }],
     ['UteamupAssetReplacementBudget', { years: 5 }, {
       needsReview: 1, years: [{ year: 2029, knownApprovedBudgets: [] }],
