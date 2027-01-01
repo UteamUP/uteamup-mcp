@@ -1,6 +1,7 @@
 'use strict';
 
 const nock = require('nock');
+const itManagementTools = require('./helpers/it-management-tools');
 const { sendRawRequest, successReply } = require('./helpers/mcp-test-helpers');
 
 describe('enabled UPMate capability contracts', () => {
@@ -17,23 +18,7 @@ describe('enabled UPMate capability contracts', () => {
     { name: 'UteamupIoTMonitoringDashboard', args: {} },
     { name: 'UteamupIoTTelemetryPoints', args: { deviceGuid: GUID_A, limit: 25 } },
     { name: 'UteamupIoTRulesList', args: {} },
-    { name: 'UteamupITManagementDashboard', args: {} },
-    { name: 'UteamupITManagementAlertsList', args: { state: 'open', pageSize: 10 } },
-    { name: 'UteamupITManagementAlertGet', args: { alertGuid: GUID_A } },
-    { name: 'UteamupITManagementAlertAcknowledge', args: { alertGuid: GUID_A, reasonCode: 'expected' } },
-    { name: 'UteamupITManagementAlertResolve', args: { alertGuid: GUID_A, reasonCode: 'fixed' } },
-    { name: 'UteamupITManagementRulesList', args: {} },
-    { name: 'UteamupITManagementRuleGet', args: { ruleGuid: GUID_A } },
-    { name: 'UteamupITManagementRuleDataStatus', args: { connectionGuid: GUID_B } },
-    { name: 'UteamupITManagementRuleCreate', args: { rule: { name: 'Heartbeat missing' } } },
-    { name: 'UteamupITManagementRuleUpdate', args: { ruleGuid: GUID_A, rule: { name: 'Heartbeat missing' } } },
-    { name: 'UteamupITManagementRuleSimulate', args: { rule: { name: 'Heartbeat missing' }, sampleAlertGuids: [GUID_B] } },
-    { name: 'UteamupITManagementRuleSetActive', args: { ruleGuid: GUID_A, isActive: false } },
-    { name: 'UteamupITManagementConnectionsList', args: {} },
-    { name: 'UteamupITManagementResourcesList', args: { unmappedOnly: true, page: 1, pageSize: 25 } },
-    { name: 'UteamupITManagementServiceMapSummary', args: { windowHours: 24 } },
-    { name: 'UteamupITManagementFlowsSummary', args: { sourceAssetGuid: GUID_A, window: '24h' } },
-    { name: 'UteamupITManagementActivityLog', args: { failedOnly: true, subscriptionId: GUID_B, limit: 50 } },
+    ...itManagementTools,
     { name: 'UteamupDocumentListVersionsByGuid', args: { externalGuid: GUID_A } },
     { name: 'UteamupDocumentGetMetadata', args: { guid: GUID_A } },
     { name: 'UteamupFleetDashboardGet', args: {} },
@@ -190,7 +175,7 @@ describe('enabled UPMate capability contracts', () => {
   afterEach(() => nock.cleanAll());
 
   test('matrix contains every currently enabled capability exactly once', () => {
-    expect(capabilities).toHaveLength(67);
+    expect(capabilities).toHaveLength(72);
     expect(new Set(capabilities.map(capability => capability.name)).size).toBe(capabilities.length);
   });
 
