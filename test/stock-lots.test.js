@@ -10,6 +10,13 @@ describe('read-only stock lots', () => {
   test.each([
     ['UteamupPartMergePreview', { keepGuid: itemGuid, duplicateGuid: '22bdb1d0-a83f-4e15-9410-ca8a31abba2a' },
       { maturity: 'Preview', blockers: ['StockRecord'], preservesHistory: true, movesStock: false, canConfirm: false }],
+    ['UteamupPartMergePreview', { keepGuid: itemGuid, duplicateGuid: '22bdb1d0-a83f-4e15-9410-ca8a31abba2a', includeStock: true },
+      { maturity: 'Preview', blockers: [], preservesHistory: true, movesStock: false, canConfirm: false,
+        relinksStockItems: true, stockLinks: [{
+          stockItemGuid: 'c60fb9c2-c3ce-415c-8914-3075108482ca', stockGuid: '62eb2276-d9d2-4347-955a-ff8b563ef021',
+          stockName: 'West', partGuid: '22bdb1d0-a83f-4e15-9410-ca8a31abba2a',
+          proposedPartGuid: itemGuid, quantity: 3, unitCode: 'ea'
+        }] }],
     ['UteamupPartSubstitutes', { partGuid: itemGuid, reviewGuid: 'c60fb9c2-c3ce-415c-8914-3075108482ca',
       assetGuid: '22bdb1d0-a83f-4e15-9410-ca8a31abba2a' },
       { requiresIndependentReview: true, hasMore: false, candidates: [
