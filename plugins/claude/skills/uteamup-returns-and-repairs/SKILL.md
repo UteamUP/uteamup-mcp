@@ -48,7 +48,7 @@ Tool names below are the UteamUP MCP tool names; some clients show them with a s
 | `uteamup_warranty_list_for_entity` | Warranties on an asset, tool, part or chemical | `entityType`, `entityGuid` |
 | `uteamup_warranty_get_expiring` / `uteamup_warranty_get_expired` | Warranties ending soon / ended | `days` (default 90) / none |
 | `uteamup_warranty_get_by_warning_level` | Warranties by warning colour | `warningLevel` (0 none, 1 yellow, 2 orange, 3 red) |
-| `uteamup_warranty_create` | Record a warranty | `model` (`title`, `warrantyNumber`, `type`, `status`, `priority`, `startDate`, `endDate`, `coverageValue`, `currency`, `vendorGuid`, `contactGuid`, `assetGuids`, `partGuids`, `stockItemGuids`, `contractGuids`, `warrantyTerms`, `claimProcedure`, `documentGuids`) |
+| `uteamup_warranty_create` | Record a warranty | `model` (`title`, `warrantyNumber`, `type`, `status`, `priority`, `startDate`, `endDate`, `claimDeadline`, `coverageValue`, `currency`, `vendorGuid`, `contactGuid`, `assetGuids`, `partGuids`, `stockItemGuids`, `contractGuids`, `warrantyTerms`, `claimProcedure`, `documentGuids`) |
 | `uteamup_stock_asset_warranty_coverage` | Is an asset covered right now | `assetGuid` |
 | `uteamup_stock_list_warranty_claims` | Warranty claims | `status` (Open, Submitted, Approved, Denied, Resolved), `page`, `pageSize` |
 | `uteamup_stock_create_warranty_claim` | Claim for a failed serialized unit | `stockItemUnitGuid`, `vendorGuid`, `notes`, `claimedValue`, `currencyCode` |
@@ -65,8 +65,12 @@ Only offer these reads when WarrantyRecovery is available. Show the review perio
 the failure, warranty or plan GUIDs. Each job can have several matching warranties. Use the
 recorded totals once per job and currency. Payment, coverage terms, exclusions and filing
 deadlines require separate evidence. Never promise reimbursement or use the coverage end
-as a claim deadline. Keep unpriced items visible. Withhold advice when the comparison has a
-missing reason. Treat a missing budget as unknown. These reads never create or send claims.
+(`endDate`) as a claim deadline. `claimDeadline` (`YYYY-MM-DD` or `null`) is valid all day UTC
+on the deadline date; omitting it on update keeps the existing date, while explicit `null` clears
+it. `uteamup_warranty_find_money` skips expired deadlines and flags unknown deadlines
+(`claimDeadlineKnown: false`) for review. Keep unpriced items visible. Withhold advice when the
+comparison has a missing reason. Treat a missing budget as unknown. These reads never create or
+send claims.
 
 For a forward comparison, first inspect the asset's recorded charges and current plan with
 `uteamup_asset_repair_replace`. Pass explicit assumptions to `uteamup_asset_repair_options`
