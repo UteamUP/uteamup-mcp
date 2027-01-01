@@ -17,15 +17,20 @@ const {
 } = require('./helpers/mcp-error-tests');
 
 describe('Assistant connection MCP tools', () => {
-  const BASE_URL = 'https://api.test.com';
+  const BASE_URL = 'https://api.uteamup.com';
   const ACCESS_TOKEN = 'test_access_token_assistant_connections';
   const GRANT_GUID = '5b1f9d0a-2c3e-4f5a-8b6c-7d8e9f0a1b2c';
 
-  beforeEach(() => nock.cleanAll());
-  afterEach(() => nock.cleanAll());
+  beforeEach(() => {
+    nock.disableNetConnect();
+  });
+  afterEach(() => {
+    nock.cleanAll();
+    nock.enableNetConnect();
+  });
 
   const call = (toolName, toolArgs, mockReply) =>
-    _callMcpTool(BASE_URL, ACCESS_TOKEN, toolName, toolArgs, mockReply);
+    _callMcpTool(BASE_URL, ACCESS_TOKEN, toolName, toolArgs, mockReply, toolArgs);
 
   // Matches backend McpOAuthGrantResponse
   const grokLink = {
@@ -42,7 +47,7 @@ describe('Assistant connection MCP tools', () => {
 
   describe('UteamupAssistantConnectionList tool', () => {
     test('returns the tenant links with GUIDs and the read-only scope', async () => {
-      const response = await call('UteamupAssistantConnectionList', {}, successReply([grokLink]));
+      const response = await call('uteamup_assistant_connection_list', {}, successReply([grokLink]));
 
       expect(response.status).toBe(200);
       const data = JSON.parse(response.body.result.content[0].text);
@@ -53,7 +58,7 @@ describe('Assistant connection MCP tools', () => {
     });
 
     test('returns an empty list when no member has linked an assistant', async () => {
-      const response = await call('UteamupAssistantConnectionList', {}, successReply([]));
+      const response = await call('uteamup_assistant_connection_list', {}, successReply([]));
 
       expect(response.status).toBe(200);
       expect(JSON.parse(response.body.result.content[0].text)).toEqual([]);
@@ -61,7 +66,7 @@ describe('Assistant connection MCP tools', () => {
 
     test('surfaces a permission error without crashing the proxy', async () => {
       const response = await call(
-        'UteamupAssistantConnectionList',
+        'uteamup_assistant_connection_list',
         {},
         errorReply(-32603, 'Permission denied: Tenant.Update required'),
       );
@@ -70,34 +75,43 @@ describe('Assistant connection MCP tools', () => {
       expect(response.body.error.message).toContain('Tenant.Update');
     });
 
-    test('takes no tenant or user arguments; both come from the token', async () => {
-      const response = await call('UteamupAssistantConnectionList', {}, successReply([grokLink]));
-      expect(response.status).toBe(200);
+    test('returns distinct read and full grants for the same assistant name without identity arguments', async () => {
+      const writable = {
+        ...grokLink,
+        grantGuid: '512c90ad-19cd-4418-b3bc-7b59aff136a7',
+        scope: 'mcp:full',
+        lastUsedAt: null,
+      };
+      const response = await call('uteamup_assistant_connection_list', {}, successReply([grokLink, writable]));
+      expect(JSON.parse(response.body.result.content[0].text)).toStrictEqual([grokLink, writable]);
     });
   });
 
   describe('UteamupAssistantConnectionRevoke tool', () => {
     test('forwards the grant GUID verbatim and returns true when revoked', async () => {
       // The mock only matches when the proxy forwards exactly these arguments.
-      const response = await _callMcpTool(
-        BASE_URL, ACCESS_TOKEN, 'UteamupAssistantConnectionRevoke',
-        { grantGuid: GRANT_GUID }, successReply(true), { grantGuid: GRANT_GUID },
-      );
+      const response = await call('uteamup_assistant_connection_revoke', { grantGuid: GRANT_GUID }, successReply(true));
 
       expect(response.status).toBe(200);
       expect(JSON.parse(response.body.result.content[0].text)).toBe(true);
     });
 
     test('returns false for a link that does not exist in the tenant', async () => {
-      const response = await call('UteamupAssistantConnectionRevoke', { grantGuid: GRANT_GUID }, successReply(false));
+      const response = await call('uteamup_assistant_connection_revoke', { grantGuid: GRANT_GUID }, successReply(false));
 
       expect(JSON.parse(response.body.result.content[0].text)).toBe(false);
+    });
+
+    test('keeps denied revocation distinct from a missing grant', async () => {
+      const denial = errorReply(-32603, 'Permission denied: Tenant.Update required');
+      const response = await call('uteamup_assistant_connection_revoke', { grantGuid: GRANT_GUID }, denial);
+      expect(response.body).toEqual(denial.body);
     });
   });
 
   const tools = [
-    { name: 'UteamupAssistantConnectionList', args: {} },
-    { name: 'UteamupAssistantConnectionRevoke', args: { grantGuid: GRANT_GUID } },
+    { name: 'uteamup_assistant_connection_list', args: {} },
+    { name: 'uteamup_assistant_connection_revoke', args: { grantGuid: GRANT_GUID } },
   ];
   describeJsonRpcCompliance(call, tools);
   describe401Unauthorized(BASE_URL, tools);

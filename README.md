@@ -89,6 +89,16 @@ and update records, connect it to the full endpoint `https://api.uteamup.com/mcp
 assistant gets read **and** write access bounded by your role in the company you select — no local
 `npx` proxy and no copied API key.
 
+**Before you approve**, check the company and the scope. With `mcp:read` the assistant can only
+look up permitted records. With `mcp:full` it can also make changes, such as creating a work order
+or archiving a project, if you have those permissions. If the scope is unclear, cancel the request.
+
+**To stop one connection**, open **Profile → Accounts** or ask a company administrator to revoke
+the link under **Company → API Keys**. Administrators using `uteamup_assistant_connection_list`
+should match the member, callback host and scope before passing the selected `grantGuid` to
+`uteamup_assistant_connection_revoke`. Two links can have the same display name. Revocation
+stops future access and leaves earlier changes in place.
+
 | Client | How to connect |
 |---|---|
 | Claude.ai / Claude Desktop | **Settings → Connectors → Add custom connector** with the URL `https://api.uteamup.com/mcp`, choose **Sign in now** and **Register automatically**, then approve on the UteamUP consent page. |

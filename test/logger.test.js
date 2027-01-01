@@ -7,6 +7,30 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 
 describe('Logger', () => {
+  test('keeps history identifiers but omits snapshots even when the changed field is separate', () => {
+    const change = {
+      entryGuid: 'b780d260-7c65-4bf9-9049-70cec6ea025c',
+      field: 'password',
+      before: 'previous-private',
+      after: { value: 'next-private' },
+      old_value: 'old-private',
+      NewValue: 'new-private',
+      'X-API-Key': 'key-private',
+      retryAfter: 12
+    };
+    const result = redactSensitive({ entries: [change] }).entries[0];
+    expect(result).toMatchObject({ entryGuid: change.entryGuid, field: change.field, retryAfter: 12 });
+    expect(JSON.stringify(result)).not.toContain('-private');
+    expect(change.after.value).toBe('next-private');
+  });
+
+  test('drops serialized changes and credentials from diagnostic text, including error stacks', () => {
+    const snapshot = JSON.stringify({ beforeValue: 'a "quoted" private value', afterValue: ['private'] });
+    const err = new Error('Conflict ' + snapshot, { cause: new Error('{"api_key":"private"}') });
+    expect(JSON.stringify(redactSensitive(err))).not.toContain('private');
+    expect(redactSensitive('{"statusCode":409,"retryAfter":5}')).toBe('{"statusCode":409,"retryAfter":5}');
+  });
+
   test('redacts capability and OAuth fields recursively without hiding diagnostic codes', () => {
     const keys = ['uploadUrl', 'upload_url', 'downloadUrl', 'download_url',
       'client_assertion', 'assertion', 'code', 'state', 'email'];
@@ -74,6 +98,8 @@ describe('Logger', () => {
       child.child({ route: '/api/mcp/upload-tickets/descendant-private' }).info('descendant');
       log.logger.info('GET %s/%s', '/api/mcp/upload-tickets', 'interpolated-private');
       log.logger.info('callback?%s=%s', 'code', 'oauth-interpolated-private');
+      log.logger.info({ changes: [{ before: 'original-private', after: 'updated-private' }] },
+        'conflict %s', JSON.stringify({ oldValue: 'embedded-private' }));
     `;
     const run = spawnSync(process.execPath, ['-e', script], {
       cwd: path.resolve(__dirname, '..'),
@@ -83,7 +109,9 @@ describe('Logger', () => {
     expect(run.status).toBe(0);
     expect(run.stdout).toBe('');
     const records = run.stderr.trim().split('\n').map(line => JSON.parse(line));
-    expect(records).toHaveLength(13);
+    expect(records).toHaveLength(14);
+    expect(records.at(-1).msg).toContain('[REDACTED]');
+    expect(run.stderr).not.toMatch(/(?:original|updated|embedded)-private/);
     for (const secret of ['error-private', 'cause-private', 'error-email-private', 'message-private',
       'message-state-private', 'context-private', 'raw-private', 'assertion-private', 'child-private',
       'raw-child-private', 'descendant-private', 'interpolated-private', 'oauth-interpolated-private'])
