@@ -158,7 +158,15 @@ describe('Automation runtime MCP Tools', () => {
     });
   });
 
+  const repairArgs = {
+    automationGuid: AUTOMATION_GUID,
+    recoveryGuid: '66666666-5555-4444-8333-222222222222',
+    expectedUpdatedAt: '2026-09-04T08:00:00.123456Z'
+  };
   const complianceTools = [
+    { name: 'uteamup_automation_workflow_diagnose', args: { automationGuid: AUTOMATION_GUID } },
+    { name: 'uteamup_automation_workflow_approve_repair', args: repairArgs },
+    { name: 'uteamup_automation_workflow_rollback_repair', args: repairArgs },
     { name: 'uteamup_automation_workflow_price', args: {} },
     { name: 'uteamup_automation_workflow_apply', args: { generationGuid: '77777777-6666-4555-8444-333333333333' } },
     { name: 'uteamup_automation_workflow_run', args: { automationGuid: AUTOMATION_GUID, dryRun: true } },
