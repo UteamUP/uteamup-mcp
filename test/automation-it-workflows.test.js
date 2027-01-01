@@ -14,6 +14,9 @@ const run = 'uteamup_automation_workflow_run';
 const listRuns = 'uteamup_automation_runs_list';
 const getRun = 'uteamup_automation_run_get';
 const rerun = 'uteamup_automation_run_rerun';
+const diagnose = 'uteamup_automation_workflow_diagnose';
+const approveRepair = 'uteamup_automation_workflow_approve_repair';
+const rollbackRepair = 'uteamup_automation_workflow_rollback_repair';
 
 const automationGuid = 'aaaaaaab-1234-4000-8000-000000000001';
 const generationGuid = 'bbbbbbbc-1234-4000-8000-000000000002';
@@ -82,6 +85,7 @@ const execution = {
 describe('IT workflows over stdio', () => {
   test('preserves discovery pages, GUID parameters and the dry-run default', () => {
     const guid = { type: 'string', format: 'uuid' };
+    const decision = { automationGuid: guid, recoveryGuid: guid, expectedUpdatedAt: { type: 'string', format: 'date-time' } };
     const tool = (name, properties, required) => ({ name, inputSchema: { type: 'object', properties, required } });
     throughProxy([
       { method: 'tools/list', params: {}, result: { tools: [
@@ -90,7 +94,10 @@ describe('IT workflows over stdio', () => {
       ], nextCursor: 'next-page' } },
       { method: 'tools/list', params: { cursor: 'next-page' }, result: { tools: [
         tool(run, { automationGuid: guid, dryRun: { type: 'boolean', default: true } }, ['automationGuid']),
-        tool(rerun, { runGuid: guid, stepGuid: guid }, ['runGuid', 'stepGuid'])
+        tool(rerun, { runGuid: guid, stepGuid: guid }, ['runGuid', 'stepGuid']),
+        tool(diagnose, { automationGuid: guid }, ['automationGuid']),
+        tool(approveRepair, decision, Object.keys(decision)),
+        tool(rollbackRepair, decision, Object.keys(decision))
       ] } }
     ]);
   });
@@ -196,4 +203,83 @@ describe('IT workflows over stdio', () => {
   test('does not repeat a step after an ambiguous transport failure', () => {
     throughProxy([rejected(rerun, { runGuid, stepGuid }, 503, 'Unavailable')]);
   });
+});
+
+describe('IT workflow recovery over stdio', () => {
+  const recoveryGuid = 'bbbbbbbc-1234-4000-8000-000000000007';
+  const monitoring = {
+    automationGuid, publishedVersion: 4, consecutiveFailures: 0, paused: false,
+    credits: 0, comparisonExecuted: false, fixVerified: false,
+    recoveryGuid: null, status: 'monitoring', reason: 'monitoring', runGuid: null,
+    nodeId: null, errorCode: null, fromResourceGuid: null, toResourceGuid: null,
+    comparedRuns: 0, matchingFailures: 0, previousVersion: null,
+    expectedUpdatedAt: updatedAt, canApprove: false, canRollback: false
+  };
+  const proposed = {
+    ...monitoring, consecutiveFailures: 3, paused: true, recoveryGuid,
+    status: 'proposed', reason: 'resourceMoved', runGuid, nodeId: 'inventory',
+    errorCode: 'inventoryUnavailable', fromResourceGuid: resourceGuid,
+    toResourceGuid: 'cccccccd-1234-4000-8000-000000000006',
+    comparedRuns: 8, matchingFailures: 2, previousVersion: 4, canApprove: true
+  };
+  const active = {
+    ...proposed, status: 'active', publishedVersion: 5, paused: false, consecutiveFailures: 0,
+    expectedUpdatedAt: reviewedAt, canApprove: false, canRollback: true
+  };
+  const approval = { automationGuid, recoveryGuid, expectedUpdatedAt: proposed.expectedUpdatedAt };
+  const rollback = { automationGuid, recoveryGuid, expectedUpdatedAt: active.expectedUpdatedAt };
+
+  test('passes through history and both targets for one step without executing or approving', () => {
+    throughProxy([call(diagnose, { automationGuid }, proposed)]);
+  });
+
+  test('keeps missing, monitoring, manual and read-only diagnoses distinct', () => {
+    throughProxy([
+      call(diagnose, { automationGuid }, null),
+      call(diagnose, { automationGuid }, monitoring),
+      call(diagnose, { automationGuid }, {
+        ...proposed, status: 'manual', reason: 'checkInventory', toResourceGuid: null, canApprove: false
+      }),
+      call(diagnose, { automationGuid }, { ...proposed, canApprove: false })
+    ]);
+  });
+
+  // These success fixtures represent a human-authorized backend response.
+  // Only the backend can grant that authority. The proxy must add no identity or extra calls.
+  test('forwards one explicit approval and returns the refreshed active revision', () => {
+    throughProxy([call(approveRepair, approval, active)]);
+  });
+
+  test('uses the active revision for rollback and leaves the restored version paused', () => {
+    throughProxy([call(rollbackRepair, rollback, {
+      ...active, status: 'rolledBack', reason: 'manualRollback', publishedVersion: 4,
+      paused: true, canRollback: false, expectedUpdatedAt: '2026-12-01T13:10:00.000123Z'
+    })]);
+  });
+
+  test('preserves manual review when the previous version cannot be restored', () => {
+    throughProxy([call(rollbackRepair, rollback, {
+      ...active, status: 'manual', reason: 'priorVersionUnavailable', paused: true,
+      canRollback: false, expectedUpdatedAt: '2026-12-01T13:10:00.000123Z'
+    })]);
+  });
+
+  test('surfaces denied diagnosis without fetching run details', () => {
+    throughProxy([rejected(diagnose, { automationGuid }, 403, 'ITManagement.View required.')]);
+  });
+
+  test.each([[approveRepair, approval], [rollbackRepair, rollback]])(
+    '%s preserves null, stale, denied and uncertain outcomes without retry or fallback',
+    (name, args) => {
+      throughProxy([
+        call(name, args, null),
+        rejected(name, args, 409, 'Workflow or inventory changed. Review the recovery again.'),
+        rejected(name, args, 403, 'Automation.Publish required.'),
+        { params: { name, arguments: args }, result: {
+          isError: true, content: [{ type: 'text', text: 'Review this repair in your personal session.' }]
+        } },
+        rejected(name, args, 503, 'Unavailable')
+      ]);
+    }
+  );
 });
